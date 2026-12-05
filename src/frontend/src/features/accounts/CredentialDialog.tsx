@@ -2,8 +2,8 @@ import { passkeyUnlock, usePasskeysEnabled } from '@/lib/api/passkeys'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { App, Button, Form, Input, Modal, Space, Spin } from 'antd'
 import { useMutation } from '@tanstack/react-query'
+import { SectionLabel } from '@/components/Brand'
 import { QueryError } from '@/components/QueryError'
-import { Divider, Prompt } from '@/components/Terminal'
 import { AppError } from '@/lib/api/app-error'
 import { ErrorCode } from '@/generated/error-codes.generated'
 import { CredentialKind } from '@/generated/enums.generated'
@@ -208,7 +208,6 @@ export function CredentialDialog({
             <Input.Password autoComplete="current-password" autoFocus />
           </Form.Item>
           <Button type="primary" danger={deleting} loading={request.isPending} htmlType="submit">
-            <Prompt />
             {deleting
               ? '验证并清除'
               : generating
@@ -220,14 +219,13 @@ export function CredentialDialog({
         </Form>
       ) : deleting ? (
         <Button danger type="primary" loading={request.isPending} onClick={() => request.mutate()}>
-          <Prompt />
           确认清除
         </Button>
       ) : code ? (
         <TotpCode key={code.expiresAt} {...code} refresh={refresh} />
       ) : value ? (
         <div>
-          <Divider>{sshLabel ?? '明文'}</Divider>
+          <SectionLabel>{sshLabel ?? '明文'}</SectionLabel>
           <pre className="credential-value">{value.totp?.secret ?? value.value}</pre>
           {value.totp && (
             <p className="params">
@@ -235,7 +233,7 @@ export function CredentialDialog({
               {value.totp.periodSeconds} 秒
             </p>
           )}
-          <p>30 秒后自动隐藏。切换到其他标签页也会隐藏。</p>
+          <p className="reveal-note">30 秒后自动隐藏。切换到其他标签页也会隐藏。</p>
           <Space>
             {value.value && (
               <Button

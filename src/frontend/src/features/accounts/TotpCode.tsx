@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { App, Button, Progress, Spin } from 'antd'
 import { Icon } from '@/components/Brand'
-import { palette } from '@/theme'
 
 export function TotpCode({
   code,
@@ -74,7 +73,7 @@ export function TotpCode({
 
   if (seconds <= 0) return <Spin aria-label="正在刷新验证码" />
   const label = copied ? '已复制验证码' : '复制验证码'
-  const color = seconds <= 5 ? palette.countdownWarning : palette.accent
+  const color = seconds <= 5 ? 'var(--countdown-warning)' : 'var(--accent)'
   return (
     <div className="totp-row">
       <code className="totp-code" ref={display}>
@@ -85,7 +84,7 @@ export function TotpCode({
         size="large"
         aria-label={label}
         title={label}
-        style={{ color: copied ? palette.accent : palette.muted }}
+        style={{ color: copied ? 'var(--accent)' : 'var(--muted)' }}
         icon={<Icon name={copied ? 'check' : 'copy'} />}
         onClick={() => void copy()}
       />
@@ -97,7 +96,7 @@ export function TotpCode({
         size={44}
         strokeWidth={8}
         strokeColor={color}
-        railColor={palette.lineStrong}
+        railColor="var(--line)"
         percent={Math.min(100, (seconds / periodSeconds) * 100)}
         format={() => seconds}
         styles={{ root: { marginInlineStart: 'auto' }, indicator: { color, fontSize: 15 } }}

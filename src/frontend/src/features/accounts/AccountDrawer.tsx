@@ -15,8 +15,8 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { TotpField } from '@/features/accounts/TotpField'
 import { VaultAccountKind } from '@/generated/enums.generated'
+import { SectionLabel } from '@/components/Brand'
 import { QueryError } from '@/components/QueryError'
-import { Divider, Prompt } from '@/components/Terminal'
 import { AppError } from '@/lib/api/app-error'
 import { ErrorCode } from '@/generated/error-codes.generated'
 import {
@@ -67,7 +67,7 @@ function CredentialRow({
     <section className="credential-row" aria-label={label}>
       <div className="credential-summary">
         <div className="credential-info">
-          {label}
+          <span className="credential-label">{label}</span>
           <div className={'credential-status ' + mode}>
             {mode === 'keep' ? status : mode === 'remove' ? '待移除' : '待' + action}
           </div>
@@ -244,7 +244,6 @@ export function AccountDrawer({
       loading={submit.isPending}
       disabled={!open || (!!account && !summary.length)}
     >
-      <Prompt />
       {account ? '保存修改' : isSsh ? '保存 SSH 密钥' : '保存账号'}
     </Button>
   )
@@ -324,7 +323,6 @@ export function AccountDrawer({
             browse.title
           ) : account ? (
             <>
-              <Prompt />
               {isSsh ? '编辑 SSH 密钥' : '编辑账号'}
               <div className="account-identity">
                 {isSsh ? 'SSH' : platformName(account.provider ?? '')} / {account.displayName}
@@ -426,7 +424,7 @@ export function AccountDrawer({
               )}
               {account && (
                 <>
-                  <Divider>基本信息</Divider>
+                  <SectionLabel>基本信息</SectionLabel>
                   {nameField}
                 </>
               )}
@@ -473,7 +471,7 @@ export function AccountDrawer({
               {account && (
                 <>
                   {noteField}
-                  <Divider>登录凭据</Divider>
+                  <SectionLabel>登录凭据</SectionLabel>
                 </>
               )}
               {account ? (

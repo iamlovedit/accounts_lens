@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button, Tag } from 'antd'
-import { Icon } from '@/components/Brand'
-import { Divider } from '@/components/Terminal'
+import { Icon, SectionLabel } from '@/components/Brand'
 import type { Account, Version } from '@/lib/api/accounts'
 import { CredentialKind as Kind, VaultAccountKind } from '@/generated/enums.generated'
 import { AccountActions } from './AccountControls'
@@ -103,76 +102,78 @@ export function CurrentCredentials({
       : [Kind.LoginName, Kind.Password, Kind.Totp]
   return (
     <>
-      <Divider>登录凭据</Divider>
-      {kinds.map((kind) => {
-        const v = items.find((item) => item.kind === kind && item.isCurrent)
-        const active = v && v.change !== 'removed'
-        const otp = kind === Kind.Totp
-        const ssh = kind === Kind.SshKeyPair
-        const label = kindLabel[kind]
-        const status = ssh
-          ? account.sshFingerprint
-          : kind === Kind.LoginName
-            ? account.maskedLoginName
-            : otp
-              ? account.hasTotp
-                ? '已配置 · TOTP'
-                : '未配置'
-              : account.hasPassword
-                ? '••••••••'
-                : '未设置'
-        return (
-          <section key={kind} className="version current-credential" aria-label={label}>
-            <div>
-              <strong>{label}</strong>
-              <div className="credential-display">{status}</div>
-              {v && (
-                <small>
-                  v{v.revision} · {timestamp(v.changedAt)}
-                  {v.change === 'removed' ? ' · 已移除' : ''}
-                </small>
-              )}
-            </div>
-            <div className="version-actions">
-              {otp && account.hasTotp && (
-                <Button type="link" onClick={() => open({ type: 'code' })}>
-                  查看验证码
-                </Button>
-              )}
-              {active &&
-                (otp ? (
-                  <AccountActions
-                    name="双重验证"
-                    items={[
-                      {
-                        key: 'secret',
-                        label: '查看设置密钥',
-                        onClick: () => open({ type: 'show', version: v }),
-                      },
-                    ]}
-                  />
-                ) : (
-                  <>
-                    {viewButtons(v, open)}
-                    {!ssh && (
-                      <Button
-                        type="text"
-                        aria-label={(copied === v.id ? '已复制' : '复制') + label}
-                        title={(copied === v.id ? '已复制' : '复制') + label}
-                        loading={copying === v.id}
-                        icon={<Icon name={copied === v.id ? 'check' : 'copy'} />}
-                        onClick={() => open({ type: 'copy', version: v })}
-                      />
-                    )}
-                  </>
-                ))}
-            </div>
-          </section>
-        )
-      })}
-      <Divider>备注</Divider>
+      <SectionLabel>登录凭据</SectionLabel>
+      <div className="row-group">
+        {kinds.map((kind) => {
+          const v = items.find((item) => item.kind === kind && item.isCurrent)
+          const active = v && v.change !== 'removed'
+          const otp = kind === Kind.Totp
+          const ssh = kind === Kind.SshKeyPair
+          const label = kindLabel[kind]
+          const status = ssh
+            ? account.sshFingerprint
+            : kind === Kind.LoginName
+              ? account.maskedLoginName
+              : otp
+                ? account.hasTotp
+                  ? '已配置 · TOTP'
+                  : '未配置'
+                : account.hasPassword
+                  ? '••••••••'
+                  : '未设置'
+          return (
+            <section key={kind} className="version current-credential" aria-label={label}>
+              <div>
+                <strong>{label}</strong>
+                <div className="credential-display">{status}</div>
+                {v && (
+                  <small>
+                    v{v.revision} · {timestamp(v.changedAt)}
+                    {v.change === 'removed' ? ' · 已移除' : ''}
+                  </small>
+                )}
+              </div>
+              <div className="version-actions">
+                {otp && account.hasTotp && (
+                  <Button type="link" onClick={() => open({ type: 'code' })}>
+                    查看验证码
+                  </Button>
+                )}
+                {active &&
+                  (otp ? (
+                    <AccountActions
+                      name="双重验证"
+                      items={[
+                        {
+                          key: 'secret',
+                          label: '查看设置密钥',
+                          onClick: () => open({ type: 'show', version: v }),
+                        },
+                      ]}
+                    />
+                  ) : (
+                    <>
+                      {viewButtons(v, open)}
+                      {!ssh && (
+                        <Button
+                          type="text"
+                          aria-label={(copied === v.id ? '已复制' : '复制') + label}
+                          title={(copied === v.id ? '已复制' : '复制') + label}
+                          loading={copying === v.id}
+                          icon={<Icon name={copied === v.id ? 'check' : 'copy'} />}
+                          onClick={() => open({ type: 'copy', version: v })}
+                        />
+                      )}
+                    </>
+                  ))}
+              </div>
+            </section>
+          )
+        })}
+      </div>
+      <SectionLabel>备注</SectionLabel>
       <Note text={account.note || '未填写'} expanded={expanded} toggle={toggleNote} />
-      <Divider>其他信息</Divider>
+      <SectionLabel>其他信息</SectionLabel>
       <div className="account-times">
         创建时间&emsp;{timestamp(account.createdAt)}
         <br />
@@ -193,7 +194,11 @@ export function HistoryRows({ items, open }: { items: Version[]; open: Open }) {
             {(!index || stamp(items[index - 1].changedAt).day !== day) && (
               <h3 className="version-date">{day}</h3>
             )}
-            <div className={v.isCurrent ? 'version current-history' : 'version'}>
+            <div
+              className={
+                v.isCurrent ? 'version history-row current-history' : 'version history-row'
+              }
+            >
               <div>
                 <strong>{kindLabel[v.kind]}</strong> <code>v{v.revision}</code>{' '}
                 {v.isCurrent && <Tag>当前</Tag>}

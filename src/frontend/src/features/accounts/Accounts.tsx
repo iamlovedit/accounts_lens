@@ -26,8 +26,7 @@ import {
   useParams,
 } from 'react-router'
 import { Logo, AccountActions } from './AccountControls'
-import { Brand, Icon } from '@/components/Brand'
-import { Cursor, Divider, Prompt } from '@/components/Terminal'
+import { Brand, Icon, SectionLabel } from '@/components/Brand'
 import { QueryError } from '@/components/QueryError'
 import type { User } from '@/lib/api/auth'
 import { listAccounts, type Account } from '@/lib/api/accounts'
@@ -123,6 +122,7 @@ export function Accounts() {
       : isStarred
         ? '星标账号'
         : '全部账号'
+  const addLabel = isSsh ? '添加 SSH 密钥' : '添加账号'
   const term = query.trim().toLowerCase()
   const visible = rows.filter(
     (a) =>
@@ -175,7 +175,7 @@ export function Accounts() {
   const side = (
     <>
       <Brand />
-      <nav aria-label="账号分类">
+      <nav className="side-nav" aria-label="账号分类">
         {nav(
           accountPaths.all,
           '全部账号',
@@ -185,7 +185,7 @@ export function Accounts() {
         )}
         {nav(accountPaths.starred, '星标账号', starred, isStarred, <Icon name="star" />)}
         {nav(accountPaths.ssh, 'SSH 密钥', ssh, isSsh, <Icon name="lock-keyhole" />)}
-        <Divider>账号类型</Divider>
+        <SectionLabel>账号类型</SectionLabel>
         {providers.map((p) =>
           nav(
             generatePath(accountPaths.platform, { provider: p }),
@@ -196,7 +196,7 @@ export function Accounts() {
           ),
         )}
       </nav>
-      <footer>
+      <footer className="side-user">
         <button
           type="button"
           className="profile-trigger"
@@ -284,10 +284,11 @@ export function Accounts() {
   }
   return (
     <div className="shell">
-      <aside>{side}</aside>
+      <aside className="sidebar">{side}</aside>
       <Drawer
         placement="left"
-        size={260}
+        size={280}
+        rootClassName="side-drawer"
         open={menu}
         onClose={() => setMenu(false)}
         afterOpenChange={(open) => {
@@ -303,24 +304,26 @@ export function Accounts() {
         close={() => setProfileDialog(null)}
       />
       <main className="content">
-        <header>
+        <header className="page-header">
           <Button
             className="mobile"
             aria-label="打开筛选"
             icon={<Icon name="menu" />}
             onClick={() => setMenu(true)}
           />
-          <h1 className="truncate">
-            <Prompt />
-            {titleLabel}
-            <Cursor />
-          </h1>
+          <h1 className="page-title truncate">{titleLabel}</h1>
+          {!list.isPending && !!list.data && !!visible.length && (
+            <span className="page-count">{visible.length + ' 个账号'}</span>
+          )}
           <Button
             type="primary"
-            aria-label={isSsh ? '添加 SSH 密钥' : '添加账号'}
+            className="add-account"
+            aria-label={addLabel}
             icon={<Icon name="plus" />}
             onClick={() => setAdding('open')}
-          />
+          >
+            <span className="add-account-text">{addLabel}</span>
+          </Button>
         </header>
         <div className="tools">
           <Input
@@ -383,9 +386,6 @@ export function Accounts() {
             onRetry={() => void list.refetch()}
           />
         )}
-        {!list.isPending && !!list.data && !!visible.length && (
-          <Divider>{visible.length + ' 个账号'}</Divider>
-        )}
         {list.isPending ? (
           <Skeleton active />
         ) : !list.data ? null : !rows.length ? (
@@ -399,18 +399,18 @@ export function Accounts() {
         ) : view === '卡片' ? (
           <section className="cards">
             {shown.map((a) => (
-              <article key={a.id}>
-                <div>
+              <article key={a.id} className="account-card">
+                <div className="card-head">
                   {title(a)}
                   {star(a)}
                 </div>
-                <p>
+                <p className="card-login">
                   <Icon name={a.sshFingerprint ? 'lock-keyhole' : 'user'} />
                   <span className="truncate" title={a.sshFingerprint}>
                     {a.sshFingerprint ?? a.maskedLoginName}
                   </span>
                 </p>
-                <div>
+                <div className="card-foot">
                   {a.kind === VaultAccountKind.SshKey ? <span /> : <Status on={a.hasTotp} />}
                   {more(a)}
                 </div>
@@ -427,7 +427,9 @@ export function Accounts() {
               { title: '账号', render: (_, a) => title(a) },
               {
                 title: '登录名 / SSH 指纹',
-                render: (_, a) => a.sshFingerprint ?? a.maskedLoginName,
+                render: (_, a) => (
+                  <span className="data">{a.sshFingerprint ?? a.maskedLoginName}</span>
+                ),
               },
               {
                 title: '双重验证',
@@ -436,7 +438,9 @@ export function Accounts() {
               },
               {
                 title: '更新日期',
-                render: (_, a) => new Date(a.updatedAt).toLocaleDateString('sv-SE'),
+                render: (_, a) => (
+                  <span className="data">{new Date(a.updatedAt).toLocaleDateString('sv-SE')}</span>
+                ),
               },
               {
                 title: '操作',

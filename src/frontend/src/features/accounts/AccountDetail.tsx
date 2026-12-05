@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, App, Button, Empty, Pagination, Segmented, Skeleton, Space, Tabs } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { QueryError } from '@/components/QueryError'
-import { Prompt } from '@/components/Terminal'
 import { getAccount, history, type Account } from '@/lib/api/accounts'
 import { CredentialKind, VaultAccountKind } from '@/generated/enums.generated'
 import { AccountDrawer } from './AccountDrawer'
@@ -108,7 +107,7 @@ export function AccountDetail({
     <div className="account-heading">
       <Logo platform={a.provider} />
       <div>
-        {a.displayName}
+        <span className="account-name">{a.displayName}</span>
         <small>{ssh ? 'SSH 密钥' : platformName(a.provider ?? '')}</small>
       </div>
       {star(a)}
@@ -223,7 +222,6 @@ export function AccountDetail({
             setEditing(a)
           }}
         >
-          <Prompt />
           {ssh ? '编辑 SSH 密钥' : '编辑账号'}
         </Button>
       )}

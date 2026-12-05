@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { passkeyLogin, usePasskeysEnabled } from '@/lib/api/passkeys'
 import { Button, Flex, Form, Input } from 'antd'
 import { Brand, Icon } from '@/components/Brand'
-import { Divider, Prompt, TerminalArt } from '@/components/Terminal'
 import { QueryError } from '@/components/QueryError'
 import { TotpCodeField } from '@/features/auth/TotpCodeField'
 import { completeTotpLogin, login, type PasswordLoginResult, type User } from '@/lib/api/auth'
@@ -126,19 +125,35 @@ export function Login({ enter }: { enter: (user: User) => void }) {
 
   return (
     <main className="login">
-      <Brand />
-      <section className="art">
-        <TerminalArt />
-        <h2>所有账号，一处管理</h2>
-        <p>集中整理不同平台的账号、密码与双重验证。</p>
+      <section className="login-aside">
+        <Brand />
+        <div className="login-pitch">
+          <h2>所有账号，一处管理</h2>
+          <p>集中整理不同平台的账号、密码与双重验证。</p>
+          <VaultArt />
+        </div>
+        <ul className="login-points">
+          <li>
+            <Icon name="shield-check" />
+            查看凭据前二次验证
+          </li>
+          <li>
+            <Icon name="layers" />
+            每次修改保留历史版本
+          </li>
+          <li>
+            <Icon name="lock-keyhole" />
+            内置 TOTP 动态验证码
+          </li>
+        </ul>
       </section>
-      <section className="form">
-        <div>
-          <h1>
-            <Prompt />
-            {challengeId ? '两步验证' : '欢迎回来'}
-          </h1>
-          <p>
+      <section className="login-main">
+        <div className="login-card">
+          <div className="login-brand">
+            <Brand />
+          </div>
+          <h1>{challengeId ? '两步验证' : '欢迎回来'}</h1>
+          <p className="login-lead">
             {challengeId ? '请输入验证器中 Accounts Lens 的动态验证码。' : '登录你的 Accounts Lens'}
           </p>
 
@@ -173,7 +188,7 @@ export function Login({ enter }: { enter: (user: User) => void }) {
                   >
                     使用通行密钥登录
                   </Button>
-                  <Divider>或使用密码</Divider>
+                  <div className="or-divider">或使用密码</div>
                 </>
               )}
               {error != null && <QueryError error={error} />}
@@ -201,7 +216,6 @@ export function Login({ enter }: { enter: (user: User) => void }) {
                 />
               </Form.Item>
               <Button block type="primary" htmlType="submit" loading={submitting}>
-                <Prompt />
                 登录
               </Button>
             </Form>
@@ -209,6 +223,30 @@ export function Login({ enter }: { enter: (user: User) => void }) {
         </div>
       </section>
     </main>
+  )
+}
+
+const artRows = [
+  { mark: 'G', name: 'w••••@gmail.com', on: true },
+  { mark: 'H', name: 'r••••', on: true },
+  { mark: 'S', name: 'SHA256:1Wny••••', on: false },
+]
+
+/** Decorative preview of vault entries. Carries no information. */
+function VaultArt() {
+  return (
+    <div className="vault-art" aria-hidden>
+      {artRows.map(({ mark, name, on }) => (
+        <div key={mark} className="vault-art-row">
+          <b>{mark}</b>
+          <span>
+            <i />
+            <code>{name}</code>
+          </span>
+          {on && <Icon name="shield-check" />}
+        </div>
+      ))}
+    </div>
   )
 }
 

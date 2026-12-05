@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import {
   Button,
-  ConfigProvider,
   Drawer,
   Dropdown,
   Empty,
@@ -14,13 +13,11 @@ import {
   Table,
   Tooltip,
 } from 'antd'
-import zhCN from 'antd/locale/zh_CN'
 import '@/App.css'
 
-import { Brand, Icon as I } from '@/components/Brand'
-import { Cursor, Divider, Prompt, TerminalArt } from '@/components/Terminal'
+import { Brand, Icon as I, SectionLabel } from '@/components/Brand'
 import { iconUrl } from '@/components/icon-url'
-import { terminalTheme } from '@/theme'
+import { ThemeProvider } from '@/providers/AppProviders'
 const platforms = {
   Google: 'google-color',
   GitHub: 'github',
@@ -62,19 +59,20 @@ const samples: Account[] = [
 function Login({ enter }: { enter: () => void }) {
   return (
     <main className="login">
-      <Brand />
-      <section className="art">
-        <TerminalArt />
-        <h2>所有账号，一处管理</h2>
-        <p>集中整理不同平台的账号、密码与双重验证。</p>
+      <section className="login-aside">
+        <Brand />
+        <div className="login-pitch">
+          <h2>所有账号，一处管理</h2>
+          <p>集中整理不同平台的账号、密码与双重验证。</p>
+        </div>
       </section>
-      <section className="form">
-        <div>
-          <h1>
-            <Prompt />
-            欢迎回来
-          </h1>
-          <p>登录你的 Accounts Lens</p>
+      <section className="login-main">
+        <div className="login-card">
+          <div className="login-brand">
+            <Brand />
+          </div>
+          <h1>欢迎回来</h1>
+          <p className="login-lead">登录你的 Accounts Lens</p>
           <Form layout="vertical" onFinish={enter} size="large">
             <Form.Item label="用户名" htmlFor="demo-user">
               <Input id="demo-user" prefix={<I name="user" />} value="young" readOnly />
@@ -89,11 +87,10 @@ function Login({ enter }: { enter: () => void }) {
               />
             </Form.Item>
             <Button block type="primary" htmlType="submit">
-              <Prompt />
               登录
             </Button>
           </Form>
-          <small>静态预览 · 已填入示例信息，直接登录即可体验</small>
+          <p className="login-lead">静态预览 · 已填入示例信息，直接登录即可体验</p>
         </div>
       </section>
     </main>
@@ -146,14 +143,16 @@ function Accounts({ exit }: { exit: () => void }) {
   const side = (
     <>
       <Brand />
-      <nav>
+      <nav className="side-nav">
         {nav('全部账号', <I name="grid-2x2" />)}
         {nav('星标账号', <I name="star" />)}
-        <Divider>账号类型</Divider>
+        <SectionLabel>账号类型</SectionLabel>
         {providers.map((p) => nav(p, <Logo platform={p} />))}
       </nav>
-      <footer>
-        <b>Y</b>Young
+      <footer className="side-user">
+        <span className="profile-trigger">
+          <b>Y</b>Young
+        </span>
         <Tooltip title="退出登录">
           <Button type="text" aria-label="退出登录" icon={<I name="log-out" />} onClick={exit} />
         </Tooltip>
@@ -189,10 +188,11 @@ function Accounts({ exit }: { exit: () => void }) {
   )
   return (
     <div className="shell">
-      <aside>{side}</aside>
+      <aside className="sidebar">{side}</aside>
       <Drawer
         placement="left"
-        size={260}
+        size={280}
+        rootClassName="side-drawer"
         open={menu}
         onClose={() => setMenu(false)}
         styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column' } }}
@@ -200,20 +200,21 @@ function Accounts({ exit }: { exit: () => void }) {
         {side}
       </Drawer>
       <main className="content">
-        <header>
+        <header className="page-header">
           <Button
             className="mobile"
             aria-label="打开筛选"
             icon={<I name="menu" />}
             onClick={() => setMenu(true)}
           />
-          <h1 className="truncate">
-            <Prompt />
-            {scope}
-            <Cursor />
-          </h1>
-          <Button type="primary" icon={<I name="plus" />} onClick={() => setAdding(true)}>
-            <Prompt />
+          <h1 className="page-title truncate">{scope}</h1>
+          {!!visible.length && <span className="page-count">{visible.length + ' 个账号'}</span>}
+          <Button
+            type="primary"
+            className="add-account"
+            icon={<I name="plus" />}
+            onClick={() => setAdding(true)}
+          >
             添加账号
           </Button>
         </header>
@@ -251,7 +252,6 @@ function Accounts({ exit }: { exit: () => void }) {
             }))}
           />
         </div>
-        {!!visible.length && <Divider>{visible.length + ' 个账号'}</Divider>}
         {!visible.length ? (
           <Empty description="没有匹配的账号">
             <Button onClick={() => choose('全部账号')}>查看全部账号</Button>
@@ -259,16 +259,16 @@ function Accounts({ exit }: { exit: () => void }) {
         ) : view === '卡片' ? (
           <section className="cards">
             {visible.map((a) => (
-              <article key={a.id}>
-                <div>
+              <article key={a.id} className="account-card">
+                <div className="card-head">
                   {title(a)}
                   {star(a)}
                 </div>
-                <p>
+                <p className="card-login">
                   <I name="user" />
                   {a.login}
                 </p>
-                <div>
+                <div className="card-foot">
                   <Status on={a.otp} />
                   {more(a)}
                 </div>
@@ -361,12 +361,12 @@ function Accounts({ exit }: { exit: () => void }) {
 export function Preview() {
   const [inside, setInside] = useState(false)
   return (
-    <ConfigProvider locale={zhCN} button={{ autoInsertSpace: false }} theme={terminalTheme}>
+    <ThemeProvider>
       {inside ? (
         <Accounts exit={() => setInside(false)} />
       ) : (
         <Login enter={() => setInside(true)} />
       )}
-    </ConfigProvider>
+    </ThemeProvider>
   )
 }

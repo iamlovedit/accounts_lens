@@ -1,20 +1,22 @@
+import type { ReactNode } from 'react'
 import { iconUrl } from '@/components/icon-url'
-import { Cursor, Prompt } from '@/components/Terminal'
 
 export function Icon({ name }: { name: string }) {
   return <span aria-hidden className="icon" style={{ maskImage: 'url("' + iconUrl(name) + '")' }} />
 }
+
 export function Brand() {
   return (
     <div className="brand">
-      <b>
+      <b aria-hidden>
         <Icon name="layers" />
       </b>
-      <span className="brand-name">
-        <Prompt />
-        账号云
-        <Cursor still />
-      </span>
+      <span className="brand-name">账号云</span>
     </div>
   )
+}
+
+/** Small caption that names a group of rows or fields. */
+export function SectionLabel({ children }: { children: ReactNode }) {
+  return <div className="section-label">{children}</div>
 }

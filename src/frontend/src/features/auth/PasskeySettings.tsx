@@ -145,7 +145,11 @@ function PasskeyManagement() {
               </Flex>
             </Flex>
           ))}
-          <Button type="primary" onClick={() => change({ action: '添加' })}>
+          <Button
+            type="primary"
+            style={{ alignSelf: 'flex-start' }}
+            onClick={() => change({ action: '添加' })}
+          >
             添加通行密钥
           </Button>
         </Flex>
