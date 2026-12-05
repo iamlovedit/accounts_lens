@@ -75,5 +75,6 @@ Redis 用于会话存储、幂等和队列互斥。会话和通行密钥使用 R
 
 - 从仓库根目录构建一个应用镜像，由 ASP.NET Core 在容器的 8080 端口同时提供前端和 API。PostgreSQL、Redis 独立运行，部署凭据在运行时注入。
 - 验收时，首页和构建出的静态资源可访问，直接刷新无扩展名的前端路由可加载首页。缺失的静态资源、非 GET/HEAD 请求及 `/api`、`/health`、`/swagger`、`/openapi` 路径及其子路径不回退到首页。没有前端产物时保留独立 API 的行为。
+- 推送 `v<主版本>.<次版本>.<修订号>` 标签时，GitHub Actions 完成[完整验证](../validation.md#完整验证)，构建 `linux/amd64` 和 `linux/arm64` 镜像。使用隔离的 PostgreSQL 和 Redis 分别启动两个按摘要拉取的镜像，检查页面、静态资源、路由和健康端点，通过后在 GHCR 发布与 Git 标签同名的多架构镜像。
 
 通行密钥的外部来源配置、Redis 挑战和 PostgreSQL 存储见[通行密钥](../features/passkeys.md)。

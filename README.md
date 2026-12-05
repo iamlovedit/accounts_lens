@@ -37,7 +37,11 @@ pnpm dev
 
 ## Docker 单镜像部署
 
-在仓库根目录执行 `docker build -t accounts-lens:local .`。镜像默认以 Production 运行，由 ASP.NET Core 在同一端口提供 React 页面、`/api` 和健康检查。运行时无需 Node.js。PostgreSQL 和 Redis 6.2+ 独立运行。
+镜像默认以 Production 运行，由 ASP.NET Core 在同一端口提供 React 页面、`/api` 和健康检查。运行时无需 Node.js。PostgreSQL 和 Redis 6.2+ 独立运行。
+
+从 [GitHub Packages](https://github.com/iamlovedit/accounts_lens/pkgs/container/accounts_lens) 选择版本，运行 `docker pull ghcr.io/iamlovedit/accounts_lens:<版本>`。私有镜像须先使用有读取权限的凭据登录 `ghcr.io`。也可在仓库根目录执行 `docker build -t accounts-lens:local .` 本地构建。
+
+向 GitHub 推送 `v<主版本>.<次版本>.<修订号>` 标签即可触发 [Docker 发布流水线](.github/workflows/docker.yml)。两种架构的镜像均通过启动检查后，流水线发布同名 GHCR 标签，支持 `linux/amd64` 和 `linux/arm64`。
 
 复用本仓库 Compose 依赖时，先按快速开始配置 `.env`，再准备仅本机可读的 `app.env`。将以下占位值替换为实际配置，数据库名、用户名和密码与 Compose 保持一致。
 
@@ -54,7 +58,7 @@ docker run -d --name accounts-lens --network accounts_lens_default \
   --env-file app.env -p 127.0.0.1:8080:8080 accounts-lens:local
 ```
 
-如修改过 Compose 项目名，请相应替换网络名。访问 [首页](http://localhost:8080/) 和[就绪检查](http://localhost:8080/health/ready)。启动会自动迁移数据库，Production 不创建开发账号。对外部署时请使用 HTTPS，并按配置说明设置可信反向代理。
+使用 GHCR 镜像时，将命令末尾的 `accounts-lens:local` 替换为拉取的镜像引用。如修改过 Compose 项目名，请相应替换网络名。访问 [首页](http://localhost:8080/) 和[就绪检查](http://localhost:8080/health/ready)。启动会自动迁移数据库，Production 不创建开发账号。对外部署时请使用 HTTPS，并按配置说明设置可信反向代理。
 
 ## 常用命令
 
