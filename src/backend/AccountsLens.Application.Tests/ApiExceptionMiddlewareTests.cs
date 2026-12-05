@@ -1,3 +1,4 @@
+using AccountsLens.Application.Services;
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -11,6 +12,11 @@ namespace AccountsLens.Application.Tests;
 
 public class ApiExceptionMiddlewareTests
 {
+    [Fact]
+    public Task UnmappedBusinessFailureDoesNotExposeItsMessage() =>
+        AssertEnvelopeAsync(new BusinessException((AccountsLens.Contracts.ErrorCode)int.MaxValue, "private"),
+            HttpStatusCode.InternalServerError, "INTERNAL_ERROR");
+
     [Theory]
     [InlineData(PostgresErrorCodes.UniqueViolation, "DATA_CONFLICT")]
     [InlineData(PostgresErrorCodes.ForeignKeyViolation, "REFERENCE_CONFLICT")]

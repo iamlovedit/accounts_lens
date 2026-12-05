@@ -1,3 +1,5 @@
+using System.Net;
+using AccountsLens.Contracts;
 using AccountsLens.Application.Api;
 using AccountsLens.Application.Auth;
 using AccountsLens.Application.Extensions;
@@ -26,7 +28,9 @@ internal static class PasskeyEndpoints
         group.MapPost("/login/finish", async (FinishPasskey request, PasskeyService service,
             HttpContext http, IOptions<AuthOptions> options, CancellationToken ct) =>
             AuthEndpoints.SignedIn(await service.LoginAsync(request, http.Connection.RemoteIpAddress,
-                    SessionClient.Identify(http.Request.Headers.UserAgent.ToString()), ct),
+                    SessionClient.Identify(http.Request.Headers.UserAgent.ToString()), ct)
+                ?? throw new ApiException(HttpStatusCode.Unauthorized, ErrorCode.InvalidCredentials,
+                    PasskeyService.VerificationFailed),
                 http, options.Value))
             .WithRequestValidation<FinishPasskey>().AllowAnonymous().RequireRateLimiting("passkey-finish");
 

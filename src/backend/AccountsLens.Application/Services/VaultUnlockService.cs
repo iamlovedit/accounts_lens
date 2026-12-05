@@ -1,7 +1,3 @@
-using System.Net;
-using System.Security.Cryptography;
-using System.Text;
-using AccountsLens.Application.Api;
 using AccountsLens.Application.Auth;
 using AccountsLens.Application.Events;
 using AccountsLens.Application.Persistence;
@@ -15,7 +11,6 @@ namespace AccountsLens.Application.Services;
 internal sealed class VaultUnlockService(ICacheRepository cache, ICurrentUser currentUser,
     VaultRepository repository, AccountsLensDbContext database, IEventService events, TimeProvider timeProvider)
 {
-    public const int AttemptWindowSeconds = 60;
     private static readonly TimeSpan UnlockLifetime = TimeSpan.FromMinutes(5);
 
     public async Task<VaultUnlockResult> UnlockAsync(UnlockVault request, CancellationToken cancellationToken)
@@ -31,17 +26,8 @@ internal sealed class VaultUnlockService(ICacheRepository cache, ICurrentUser cu
         return PasswordHasher.Verify(password, hash ?? PasswordHasher.DummyHash) && hash is not null;
     }
 
-    internal async Task CheckLimitAsync()
-    {
-        var userId = currentUser.UserId!.Value;
-        var count = await cache.IncrementAsync($"vault-unlock-attempts:{userId:N}",
-            TimeSpan.FromSeconds(AttemptWindowSeconds));
-        if (count > 5)
-        {
-            throw new ApiException(HttpStatusCode.TooManyRequests, ErrorCode.RateLimitExceeded,
-                "验证请求过于频繁，请稍后再试");
-        }
-    }
+    internal Task CheckLimitAsync() =>
+        cache.CheckAttemptsAsync("vault-unlock-attempts", currentUser.UserId!.Value);
 
     internal async Task<VaultUnlockResult> CompleteAsync(bool valid, string failure, CancellationToken cancellationToken)
     {
@@ -51,7 +37,7 @@ internal sealed class VaultUnlockService(ICacheRepository cache, ICurrentUser cu
 
         if (!valid)
         {
-            throw new ApiException(HttpStatusCode.Forbidden, ErrorCode.VaultUnlockFailed, failure);
+            throw new BusinessException(ErrorCode.VaultUnlockFailed, failure);
         }
 
         var expiresAt = timeProvider.GetUtcNow().Add(UnlockLifetime);
@@ -65,11 +51,25 @@ internal sealed class VaultUnlockService(ICacheRepository cache, ICurrentUser cu
         return expiresAt > timeProvider.GetUtcNow();
     }
 
+    internal async Task RequireUnlockedAsync(Guid ownerId, Guid accountId, CancellationToken cancellationToken)
+    {
+        if (await IsUnlockedAsync())
+        {
+            return;
+        }
+
+        if (!await repository.AccountExistsAsync(ownerId, accountId, cancellationToken))
+        {
+            throw VaultErrors.AccountNotFound();
+        }
+
+        throw VaultErrors.Locked();
+    }
+
     private string GrantKey()
     {
-        var sessionId = currentUser.SessionId ?? throw new ApiException(HttpStatusCode.Unauthorized,
-            ErrorCode.AuthenticationRequired, "未登录或会话已过期");
-        var sessionHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sessionId)));
+        var sessionId = currentUser.SessionId ?? throw new BusinessException(ErrorCode.AuthenticationRequired, "未登录或会话已过期");
+        var sessionHash = Fingerprint.Hex(sessionId);
         return $"vault-unlock:{currentUser.UserId:N}:{sessionHash}";
     }
 }

@@ -13,7 +13,7 @@ namespace AccountsLens.Application.Services;
 public sealed class EventService(
     IRepository<AuditLogEntity, Guid> auditLogs,
     IRepository<SecurityEventEntity, Guid> securityEvents,
-    ICurrentUser currentUser) : IEventService
+    ICurrentUser currentUser, TimeProvider clock) : IEventService
 {
     public async Task AuditAsync(AuditAction action, AuditResourceType resourceType, string? resourceId,
         EventResult result, string? details = null, Guid? actorUserId = null,
@@ -21,7 +21,7 @@ public sealed class EventService(
     {
         var entity = new AuditLogEntity
         {
-            OccurredAt = DateTimeOffset.UtcNow,
+            OccurredAt = clock.GetUtcNow(),
             Action = EventNaming.ToScreamingSnakeCase(action),
             ResourceType = EventNaming.ToPascalCase(resourceType),
             ResourceId = resourceId,
@@ -39,7 +39,7 @@ public sealed class EventService(
     {
         var entity = new SecurityEventEntity
         {
-            OccurredAt = DateTimeOffset.UtcNow,
+            OccurredAt = clock.GetUtcNow(),
             EventType = EventNaming.ToScreamingSnakeCase(eventType),
             Result = EventNaming.ToScreamingSnakeCase(result),
             ActorUserId = actorUserId ?? currentUser.UserId,

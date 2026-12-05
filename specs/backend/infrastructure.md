@@ -13,18 +13,20 @@
 - `DatabaseOptions` 绑定 `Database` 节点，统一管理连接超时、SQL 超时、瞬时失败重试次数和最大重试等待；默认分别为 15 秒、30 秒、3 次、5 秒。非法参数阻止启动，重试次数为 0 时不重试。
 - 数据库 SQL 按 PostgreSQL 17 的功能范围生成，兼容项目支持的 PostgreSQL 17+。
 - 表名、列名、主外键和索引名使用 snake_case；单复数遵循显式实体映射或 DbSet 命名。每个实体通过 `IEntityTypeConfiguration<T>` 配置字段长度、精度、唯一约束、索引、关系和删除行为，DbContext 自动扫描应用程序集。
-- 系统生成的时间点优先使用 `DateTimeOffset.UtcNow`。`DateTimeOffset` 直接使用 Npgsql 映射，入库必须为零偏移；外部输入在接口边界调用 `ToUniversalTime()` 标准化，未经处理的非零偏移由驱动拒绝写入。表示时间点的 `DateTime` 写入必须为 UTC；Local 和 Unspecified 值拒绝写入。时间点映射为 `timestamp with time zone`，纯日期 `DateOnly` 映射为 `date`，可空值仍保留 null。
+- 应用生成的业务时间统一使用注入的 `TimeProvider.GetUtcNow()`，生产环境使用系统时钟。Redis 过期时间仍由 Redis 管理。`DateTimeOffset` 直接使用 Npgsql 映射，入库必须为零偏移；外部输入在接口边界调用 `ToUniversalTime()` 标准化，未经处理的非零偏移由驱动拒绝写入。表示时间点的 `DateTime` 写入必须为 UTC；Local 和 Unspecified 值拒绝写入。时间点映射为 `timestamp with time zone`，纯日期 `DateOnly` 映射为 `date`，可空值仍保留 null。
 - 禁止 PostgreSQL 详细错误数据。仅 Development 启用 EF 详细诊断，SQL 日志遵循[日志规范](logging-security.md)。
 - 读取和写入的重试边界见[数据库事务](transactions.md)。
 
 ## Redis 基础配置
 
-Redis 用于会话存储、幂等和队列互斥。
+Redis 用于会话存储、幂等和队列互斥。会话和通行密钥使用 Redis 6.2 起提供的 GETDEL、SET PXAT 和 ZADD GT，仓库 Compose 使用 Redis 7。
 
+- 单机 Redis 通过 Lua 同步维护会话与用户索引。Cluster 中既有键可能跨槽，先登记索引，再按相同绝对到期时间写入会话。续期仅更新仍存在的会话，撤销优先删除会话键。索引残留由有效性校验和过期清理处理。
+- 首次升级到 v2 会话索引时重新扫描仍有效的会话，修复旧索引缺项，沿用原键和剩余期限。
 - Redis 连接字符串缺失、格式非法或没有端点时阻止启动。
 - `RedisOptions` 绑定 `Redis` 节点：`KeyPrefix`（默认 `accounts-lens:`，缓存键统一前缀）、`ConnectTimeoutSeconds` 与 `SyncTimeoutSeconds`（默认 5 秒，允许 1–60 秒）；非法参数阻止启动。
 - Redis 为必需依赖：启动时在监听 HTTP 前建立连接并验证连通性，连接失败进程以非零状态退出。
-- 缓存与分布式锁访问统一通过 `ICacheRepository`（`Persistence/Caching/`），键自动附加 `KeyPrefix`；值使用 camelCase、忽略 null 的 JSON 序列化；分布式锁以唯一令牌获取（SET NX），释放时按令牌校验（Lua compare-and-del），不得绕过封装直接操作 `IConnectionMultiplexer` 业务键。
+- 缓存与分布式锁访问统一通过 `ICacheRepository`（`Persistence/Caching/`），键自动附加 `KeyPrefix`；值使用 camelCase、忽略 null 的 JSON 序列化；分布式锁复用 `TryAddAsync` 以唯一令牌和过期时间获取（SET NX），释放时用 `CompareExchangeAsync` 按令牌校验并删除（Lua compare-and-del），旧令牌不得释放新锁，不得绕过封装直接操作 `IConnectionMultiplexer` 业务键。
 
 ## 健康检查
 

@@ -53,7 +53,7 @@ public static class DevelopmentSeedExtensions
             return;
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
         var user = new UserEntity
         {
             Email = normalizedEmail,

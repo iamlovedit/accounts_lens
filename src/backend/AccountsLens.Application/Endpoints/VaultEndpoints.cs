@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using AccountsLens.Application.Api;
@@ -51,18 +50,10 @@ internal static class VaultEndpoints
             VaultRequestMiddleware.GetOperation(context), cancellationToken));
 
     private static async Task<IResult> DeleteAsync(Guid id, [FromBody] DeleteVaultAccount request,
-        HttpContext context, ICurrentUser user, VaultService service, CancellationToken cancellationToken)
+        ICurrentUser user, VaultService service, CancellationToken cancellationToken)
     {
-        try
-        {
-            await service.DeleteAsync(user.UserId!.Value, id, request, cancellationToken);
-            return ApiResults.Ok<object?>(null);
-        }
-        catch (ApiException exception) when (exception.Status == HttpStatusCode.TooManyRequests)
-        {
-            SetPasswordRetryAfter(context);
-            throw;
-        }
+        await service.DeleteAsync(user.UserId!.Value, id, request, cancellationToken);
+        return ApiResults.Ok<object?>(null);
     }
 
     private static async Task<IResult> GetAsync(Guid id, ICurrentUser user, VaultService service,
@@ -108,32 +99,19 @@ internal static class VaultEndpoints
             currentOnly ?? false, filter, cancellationToken));
     }
 
-    private static async Task<IResult> UnlockAsync(UnlockVault request, HttpContext context,
-        VaultUnlockService unlock, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return ApiResults.Ok(await unlock.UnlockAsync(request, cancellationToken));
-        }
-        catch (ApiException exception) when (exception.Status == HttpStatusCode.TooManyRequests)
-        {
-            SetPasswordRetryAfter(context);
-            throw;
-        }
-    }
+    private static async Task<IResult> UnlockAsync(UnlockVault request, VaultUnlockService unlock,
+        CancellationToken cancellationToken) =>
+        ApiResults.Ok(await unlock.UnlockAsync(request, cancellationToken));
 
-    private static void SetPasswordRetryAfter(HttpContext context) =>
-        context.Response.Headers.RetryAfter = VaultUnlockService.AttemptWindowSeconds.ToString(CultureInfo.InvariantCulture);
-
-    private static async Task<IResult> RevealAsync(Guid id, Guid versionId, ICurrentUser user, VaultService service,
+    private static async Task<IResult> RevealAsync(Guid id, Guid versionId, ICurrentUser user, VaultCredentialService service,
         CancellationToken cancellationToken) =>
         ApiResults.Ok(await service.RevealAsync(user.UserId!.Value, id, versionId, cancellationToken));
 
     private static async Task<IResult> GetSshPublicKeyAsync(Guid id, Guid versionId, ICurrentUser user,
-        VaultService service, CancellationToken cancellationToken) =>
+        VaultCredentialService service, CancellationToken cancellationToken) =>
         ApiResults.Ok(await service.GetSshPublicKeyAsync(user.UserId!.Value, id, versionId, cancellationToken));
 
-    private static async Task<IResult> CodeAsync(Guid id, ICurrentUser user, VaultService service,
+    private static async Task<IResult> CodeAsync(Guid id, ICurrentUser user, VaultCredentialService service,
         CancellationToken cancellationToken) =>
         ApiResults.Ok(await service.GenerateTotpAsync(user.UserId!.Value, id, cancellationToken));
 

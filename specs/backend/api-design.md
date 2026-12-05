@@ -46,7 +46,8 @@
 
 - FluentValidation 失败返回 400 + `INVALID_REQUEST`；`details.errors` 为字段路径到错误文案数组的映射，例如 `{"errors":{"email":["邮箱格式不正确"],"password":["请输入密码"]}}`。字段路径各段使用 camelCase，保留数组索引，例如 `items[0].email`。文案使用可公开信息，不包含提交的值、密码或 validator 的内部状态。
 - Minimal API 的正文缺失、null、JSON 格式/类型错误返回 400 + `INVALID_REQUEST`，不暴露解析异常。其他 `BadHttpRequestException` 保留框架状态码，使用相同错误码及安全文案；业务路由因不支持的媒体类型直接返回的空 415 同样补齐统一 envelope。Development 与 Production 行为一致。
-- `ApiException` 保留明确指定的语义状态码、业务错误码和可公开详情。
+- 应用服务的业务异常只携带业务错误码和公开文案，由 API 统一映射 HTTP 状态。未映射的错误安全返回 500。用户验证限流与 IP 限流均返回 429 和对应窗口秒数的 `Retry-After`。
+- API 层的 `ApiException` 保留明确指定的语义状态码、业务错误码和可公开详情。
 - EF `DbUpdateException` 中 PostgreSQL 唯一约束违反（23505）映射为 409 + `DATA_CONFLICT`；外键违反（23503）映射为 409 + `REFERENCE_CONFLICT`；`DbUpdateConcurrencyException` 映射为 409 + `CONCURRENCY_CONFLICT`。响应不包含 SQL、约束名、表名、数据库异常或输入值。
 - 其他异常保持 500 + `INTERNAL_ERROR`，不得把所有数据库错误或服务端取消都当作业务冲突。
 - 客户端已取消的 `OperationCanceledException` 不生成错误正文、不记录未处理异常；响应尚未开始时标记 499 供请求日志诊断。响应已开始的其他异常继续传播，由服务器结束连接，不追加 envelope 或更改状态码。
@@ -112,7 +113,7 @@
 
 本人有效会话的查看与撤销及登录密码修改见[个人主页](../features/profile.md)。
 
-登录响应及登出成功响应带 `Cache-Control: no-store`，完成登录或登出后才写入或清除 Cookie。密码登录及 TOTP 相关端点均跳过通用幂等重放。跨存储失败须验证以下行为。
+登录响应及登出成功响应带 `Cache-Control: no-store`，完成登录或登出后才写入或清除 Cookie。密码登录、登出及 TOTP 相关端点均跳过通用幂等重放。同一用户的两个会话使用相同幂等键登出时，各自的原 Cookie 均须失效。跨存储失败须验证以下行为。
 
 - 创建会话后，登记或保存登录事件失败（含取消）时，独立尝试撤销新会话并传播原错误。补偿失败仅记录脱敏诊断，残留会话依赖过期回收。
 - 登出先撤销会话。事件写入失败仍返回错误，已撤销的会话保持失效，即使浏览器仍持有 Cookie。数据库提交结果未知时不自动重放。

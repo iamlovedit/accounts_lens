@@ -6,12 +6,29 @@ namespace AccountsLens.Application.Validation;
 
 internal static class VaultValidation
 {
-    public const string ProviderPattern = @"\A[a-z0-9]+(?:-[a-z0-9]+)*\z";
+    public static IRuleBuilderOptions<T, string?> ValidDisplayName<T>(this IRuleBuilder<T, string?> rule) =>
+        rule.Must(IsPrintable).MaximumLength(120)
+            .WithMessage("请输入有效的显示名称");
 
-    public static bool IsPrintable(string? value) =>
+    public static IRuleBuilderOptions<T, string?> ValidNote<T>(this IRuleBuilder<T, string?> rule) =>
+        rule
+            .MaximumLength(1000).WithMessage("备注不能超过 1000 个字符")
+            .Must(IsNoteText).WithMessage("备注包含无效字符");
+
+    public static IRuleBuilderOptions<T, string?> ValidProvider<T>(this IRuleBuilder<T, string?> rule) =>
+        rule.NotEmpty().MaximumLength(48).Matches(ProviderPattern)
+            .WithMessage("平台代码只能包含小写字母、数字和连字符");
+
+    public static IRuleBuilderOptions<T, string?> ValidLoginName<T>(this IRuleBuilder<T, string?> rule) =>
+        rule.Must(IsPrintable).MaximumLength(320)
+            .WithMessage("请输入有效的登录名");
+
+    private const string ProviderPattern = @"\A[a-z0-9]+(?:-[a-z0-9]+)*\z";
+
+    private static bool IsPrintable(string? value) =>
         !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
 
-    public static bool IsNoteText(string? value) =>
+    private static bool IsNoteText(string? value) =>
         value is null || value.All(character => !char.IsControl(character) || character is '\r' or '\n' or '\t');
 }
 
@@ -19,19 +36,14 @@ internal sealed class CreateVaultAccountValidator : AbstractValidator<CreateVaul
 {
     public CreateVaultAccountValidator()
     {
-        RuleFor(request => request.DisplayName).Must(VaultValidation.IsPrintable).MaximumLength(120)
-            .WithMessage("请输入有效的显示名称");
-        RuleFor(request => request.Note)
-            .MaximumLength(1000).WithMessage("备注不能超过 1000 个字符")
-            .Must(VaultValidation.IsNoteText).WithMessage("备注包含无效字符");
+        RuleFor(request => request.DisplayName).ValidDisplayName();
+        RuleFor(request => request.Note).ValidNote();
         RuleFor(request => request.Kind).IsInEnum();
         When(request => request.Kind == VaultAccountKind.Website, () =>
         {
             RuleFor(request => request.SshKey).Null().WithMessage("网站账号不能保存 SSH 密钥");
-            RuleFor(request => request.Provider).NotEmpty().MaximumLength(48).Matches(VaultValidation.ProviderPattern)
-                .WithMessage("平台代码只能包含小写字母、数字和连字符");
-            RuleFor(request => request.LoginName).Must(VaultValidation.IsPrintable).MaximumLength(320)
-                .WithMessage("请输入有效的登录名");
+            RuleFor(request => request.Provider).ValidProvider();
+            RuleFor(request => request.LoginName).ValidLoginName();
             RuleFor(request => request.Password).Length(1, 4096).When(request => request.Password is not null);
             RuleFor(request => request.Totp!).SetValidator(new TotpCredentialValidator());
         });
@@ -51,16 +63,10 @@ internal sealed class UpdateVaultAccountValidator : AbstractValidator<UpdateVaul
     public UpdateVaultAccountValidator()
     {
         RuleFor(request => request.ExpectedRevision).GreaterThan(0);
-        RuleFor(request => request.Provider).NotEmpty().MaximumLength(48).Matches(VaultValidation.ProviderPattern)
-            .WithMessage("平台代码只能包含小写字母、数字和连字符")
-            .When(request => request.Provider is not null);
-        RuleFor(request => request.DisplayName).Must(VaultValidation.IsPrintable).MaximumLength(120)
-            .WithMessage("请输入有效的显示名称").When(request => request.DisplayName is not null);
-        RuleFor(request => request.Note)
-            .MaximumLength(1000).WithMessage("备注不能超过 1000 个字符")
-            .Must(VaultValidation.IsNoteText).WithMessage("备注包含无效字符");
-        RuleFor(request => request.LoginName).Must(VaultValidation.IsPrintable).MaximumLength(320)
-            .WithMessage("请输入有效的登录名").When(request => request.LoginName is not null);
+        RuleFor(request => request.Provider).ValidProvider().When(request => request.Provider is not null);
+        RuleFor(request => request.DisplayName).ValidDisplayName().When(request => request.DisplayName is not null);
+        RuleFor(request => request.Note).ValidNote();
+        RuleFor(request => request.LoginName).ValidLoginName().When(request => request.LoginName is not null);
         RuleFor(request => request.Password!.Value).Length(1, 4096)
             .When(request => request.Password?.Value is not null);
         RuleFor(request => request.Totp!.Value!).SetValidator(new TotpCredentialValidator())

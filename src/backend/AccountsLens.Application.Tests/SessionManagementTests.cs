@@ -4,8 +4,10 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using AccountsLens.Application.Auth;
+using AccountsLens.Application.Persistence.Caching;
 using AccountsLens.Application.Tests.Support;
 using AccountsLens.Contracts.Auth;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using StackExchange.Redis;
 
@@ -20,6 +22,41 @@ public class SessionManagementTests
         "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
     private const string SafariAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) " +
         "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1";
+
+    [RedisFact]
+    public async Task IndexFailureCannotExtendSessionAndConcurrentLogoutRemovesMembership()
+    {
+        var prefix = $"session-test:{Guid.NewGuid():N}:";
+        await using var services = RedisTestServices.Create(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Redis"] = Environment.GetEnvironmentVariable("ACCOUNTS_LENS_TEST_REDIS"),
+            ["Redis:KeyPrefix"] = prefix
+        });
+        var db = services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+        var store = new RedisSessionStore(services.GetRequiredService<ICacheRepository>(), TimeProvider.System);
+        var session = new AuthSession(Guid.NewGuid(), OwnerEmail, "PlatformAdmin", DateTimeOffset.UtcNow);
+        var id = await store.CreateAsync(session, TimeSpan.FromMinutes(2));
+        var key = prefix + "session:" + id;
+        var index = $"{prefix}session-index:{session.UserId:N}";
+        var before = await db.StringGetAsync(key);
+        await db.StringSetAsync(index, "wrong-type", TimeSpan.FromMinutes(2));
+        await Assert.ThrowsAsync<RedisServerException>(() => store.CreateAsync(session, TimeSpan.FromHours(1)));
+        await Assert.ThrowsAsync<RedisServerException>(() => store.GetAndRefreshAsync(id, TimeSpan.FromHours(1)));
+        Assert.Equal(before, await db.StringGetAsync(key));
+        Assert.True(await db.KeyTimeToLiveAsync(key) <= TimeSpan.FromMinutes(2));
+        await db.KeyDeleteAsync(index);
+        Assert.NotNull(await store.GetAndRefreshAsync(id, TimeSpan.FromHours(1)));
+        Assert.NotNull(await db.SortedSetScoreAsync(index, id));
+        var indexTtl = await db.KeyTimeToLiveAsync(index);
+        var sessionTtl = await db.KeyTimeToLiveAsync(key);
+        Assert.True(sessionTtl > TimeSpan.FromMinutes(59));
+        Assert.True(indexTtl >= sessionTtl);
+        var reads = Enumerable.Range(0, 12).Select(_ => store.GetAndRefreshAsync(id, TimeSpan.FromHours(1))).ToArray();
+        Assert.True(await store.RemoveAsync(id));
+        await Task.WhenAll(reads);
+        Assert.Null(await store.GetAndRefreshAsync(id, TimeSpan.FromHours(1)));
+        Assert.Null(await db.SortedSetScoreAsync(index, id));
+    }
 
     [PostgresFact]
     public async Task ListsOnlyLiveOwnedSessionsAndRevokesOnlyAnotherOwnedSession()
@@ -39,6 +76,8 @@ public class SessionManagementTests
             role = "PlatformAdmin",
             createdAt = DateTimeOffset.UtcNow.AddDays(-1)
         };
+        // An upgraded installation can already have the old marker but lack a live session's index entry.
+        await cache.StringSetAsync(prefix + "session-index:v1:initialized", "true");
         await cache.StringSetAsync(legacyKey, JsonSerializer.Serialize(legacySession), TimeSpan.FromMinutes(3));
 
         await using var app = new ApplicationProcess(database.ConnectionString, environmentOverrides:

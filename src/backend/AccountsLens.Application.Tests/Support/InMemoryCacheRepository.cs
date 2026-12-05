@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using System.Text.Json.Nodes;
+using AccountsLens.Application.Auth;
 using System.Text.Json.Serialization;
 using AccountsLens.Application.Persistence.Caching;
 
@@ -72,30 +72,67 @@ public sealed class InMemoryCacheRepository : ICacheRepository
         return Task.FromResult(TryGetLive(key, out _));
     }
 
-    public Task<T?> RefreshJsonAsync<T>(string key, TimeSpan expiry, string timestampField, object? defaults = null)
+    public Task<T?> TakeAsync<T>(string key) where T : class =>
+        Task.FromResult(TryGetLive(key, out var entry) && _entries.TryRemove(new KeyValuePair<string, Entry>(key, entry))
+            ? JsonSerializer.Deserialize<T>(entry.Value, SerializerOptions)
+            : null);
+
+    private readonly object _sessionLock = new();
+
+    public async Task CreateSessionAsync(string id, AuthSession session, TimeSpan ttl)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(expiry, TimeSpan.FromMilliseconds(1));
-        while (TryGetLive(key, out var entry))
+        if (BeforeIndexWriteAsync is { } beforeWrite) await beforeWrite();
+        lock (_sessionLock)
         {
-            var document = JsonNode.Parse(entry.Value)!.AsObject();
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            document[timestampField] = Math.Max(document[timestampField]?.GetValue<long>() ?? 0, now);
-            if (defaults is not null)
-            {
-                foreach (var (name, value) in JsonSerializer.SerializeToNode(defaults, SerializerOptions)!.AsObject())
-                {
-                    document[name] ??= value?.DeepClone();
-                }
-            }
-
-            var updated = document.ToJsonString(SerializerOptions);
-            if (_entries.TryUpdate(key, new Entry(updated, ExpireAt(expiry)), entry))
-            {
-                return Task.FromResult(JsonSerializer.Deserialize<T>(updated, SerializerOptions));
-            }
+            StoreSession(id, session, DateTimeOffset.UtcNow + ttl);
         }
+    }
 
-        return Task.FromResult(default(T));
+    private void StoreSession(string id, AuthSession session, DateTimeOffset expiry)
+    {
+        var members = _indexes.GetOrAdd(RedisSessionStore.Index(session.UserId), _ => new());
+        members[id] = expiry;
+        _entries[RedisSessionStore.Key(id)] = new Entry(JsonSerializer.Serialize(session, SerializerOptions), expiry);
+    }
+
+    public Task<AuthSession?> RefreshSessionAsync(string id, TimeSpan ttl, SessionClient? client)
+    {
+        lock (_sessionLock)
+        {
+            if (!TryGetLive(RedisSessionStore.Key(id), out var entry)) return Task.FromResult<AuthSession?>(null);
+            var session = JsonSerializer.Deserialize<AuthSession>(entry.Value, SerializerOptions)!;
+            var now = DateTimeOffset.UtcNow;
+            var updated = session with
+            {
+                LastActiveAtUnixMs = Math.Max(session.LastActiveAtUnixMs ?? 0, now.ToUnixTimeMilliseconds()),
+                Device = session.Device ?? client?.Device,
+                Browser = session.Browser ?? client?.Browser
+            };
+            StoreSession(id, updated, now + ttl);
+            return Task.FromResult<AuthSession?>(updated);
+        }
+    }
+
+    public Task<bool> RemoveSessionAsync(string id)
+    {
+        lock (_sessionLock)
+        {
+            if (!_entries.TryRemove(RedisSessionStore.Key(id), out var entry)) return Task.FromResult(false);
+            var session = JsonSerializer.Deserialize<AuthSession>(entry.Value, SerializerOptions)!;
+            if (_indexes.TryGetValue(RedisSessionStore.Index(session.UserId), out var members))
+                members.TryRemove(id, out _);
+            return Task.FromResult(entry.ExpireAt > DateTimeOffset.UtcNow);
+        }
+    }
+
+    public Task IndexExistingSessionAsync(string id)
+    {
+        lock (_sessionLock)
+        {
+            if (TryGetLive(RedisSessionStore.Key(id), out var entry) && entry.ExpireAt is { } expiry)
+                StoreSession(id, JsonSerializer.Deserialize<AuthSession>(entry.Value, SerializerOptions)!, expiry);
+        }
+        return Task.CompletedTask;
     }
 
     public Task<(T Value, TimeSpan Ttl)?> GetExpiringAsync<T>(string key) where T : class
@@ -111,14 +148,6 @@ public sealed class InMemoryCacheRepository : ICacheRepository
 
     public Func<Task>? BeforeIndexWriteAsync { get; set; }
     public bool FailIndexRead { get; set; }
-
-    public async Task IndexAsync(string index, string member, TimeSpan ttl)
-    {
-        if (BeforeIndexWriteAsync is { } beforeWrite) await beforeWrite();
-        var members = _indexes.GetOrAdd(index, _ => new ConcurrentDictionary<string, DateTimeOffset>());
-        var expiresAt = DateTimeOffset.UtcNow.Add(ttl);
-        members.AddOrUpdate(member, expiresAt, (_, existing) => existing > expiresAt ? existing : expiresAt);
-    }
 
     public Task<string[]> ListIndexAsync(string index)
     {
@@ -160,40 +189,6 @@ public sealed class InMemoryCacheRepository : ICacheRepository
                 return Task.FromResult(1L);
             }
         }
-    }
-
-    public async Task<T?> GetOrSetAsync<T>(string key, Func<Task<T?>> factory, TimeSpan? expiry = null)
-    {
-        if (TryGetLive(key, out var entry))
-        {
-            return JsonSerializer.Deserialize<T>(entry.Value, SerializerOptions);
-        }
-
-        var value = await factory();
-        if (value is not null)
-        {
-            await SetAsync(key, value, expiry);
-        }
-
-        return value;
-    }
-
-    public Task<string?> AcquireLockAsync(string key, TimeSpan expiry)
-    {
-        TryGetLive(key, out _);
-        var token = Guid.NewGuid().ToString("N");
-        var acquired = _entries.TryAdd(key, new Entry(token, ExpireAt(expiry)));
-        return Task.FromResult(acquired ? token : null);
-    }
-
-    public Task<bool> ReleaseLockAsync(string key, string token)
-    {
-        if (!TryGetLive(key, out var entry) || entry.Value != token)
-        {
-            return Task.FromResult(false);
-        }
-
-        return Task.FromResult(_entries.TryRemove(new KeyValuePair<string, Entry>(key, entry)));
     }
 
     private bool TryGetLive(string key, out Entry entry)

@@ -74,8 +74,58 @@ public class PasskeyFlowTests
 
         for (var i = 0; i < 5; i++)
             await Post(Root + "/unlock/finish", incomplete, HttpStatusCode.Forbidden, owner);
-        await Post("/api/v1/accounts/unlock", new { password = AuthTestHost.Password },
+        using var limited = await Post("/api/v1/accounts/unlock", new { password = AuthTestHost.Password },
             HttpStatusCode.TooManyRequests, otherSession);
+        Assert.Equal(TimeSpan.FromMinutes(1), limited.Headers.RetryAfter?.Delta);
+        using var passkeyLimited = await Post(Root + "/unlock/finish", incomplete,
+            HttpStatusCode.TooManyRequests, owner);
+        Assert.Equal(TimeSpan.FromMinutes(1), passkeyLimited.Headers.RetryAfter?.Delta);
+        var error = await passkeyLimited.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("RATE_LIMIT_EXCEEDED", error.GetProperty("code").GetString());
+    }
+
+    [PostgresFact]
+    public async Task ConcurrentPasskeyLoginConsumesOneChallengeAndUnlockPersistsCounter()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var app = new ApplicationProcess(database.ConnectionString, "Development",
+            Settings($"passkey-test:{Guid.NewGuid():N}:"));
+        await app.WaitUntilListeningAsync();
+        var userId = (Guid)(await database.ScalarAsync("SELECT id FROM users"))!;
+        using var authenticator = new TestAuthenticator(userId);
+        await authenticator.AddAsync(database.ConnectionString);
+
+        async Task<HttpResponseMessage> Post(string path, object? body = null, string? cookie = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, Root + path);
+            request.Headers.Add("Origin", Origin);
+            if (cookie is not null) request.Headers.Add("Cookie", cookie);
+            if (body is not null) request.Content = JsonContent.Create(body);
+            return await app.Client.SendAsync(request);
+        }
+
+        async Task<object> Sign(string path, uint counter, string? cookie = null)
+        {
+            using var options = await Post(path, cookie: cookie);
+            options.EnsureSuccessStatusCode();
+            var data = (await options.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+            return authenticator.Sign(data, counter);
+        }
+
+        var assertion = await Sign("/login/options", 1);
+        var responses = await Task.WhenAll(Post("/login/finish", assertion), Post("/login/finish", assertion));
+        using var success = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        using var denied = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Unauthorized);
+        Assert.False(denied.Headers.Contains("Set-Cookie"));
+        var identity = (await success.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        Assert.Equal(userId, identity.GetProperty("id").GetGuid());
+        Assert.Equal(AuthTestHost.Email, identity.GetProperty("email").GetString());
+        Assert.Equal(1L, await database.ScalarAsync("SELECT sign_count FROM passkeys"));
+
+        var cookie = success.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        using var unlock = await Post("/unlock/finish", await Sign("/unlock/options", 2, cookie), cookie);
+        Assert.Equal(HttpStatusCode.OK, unlock.StatusCode);
+        Assert.Equal(2L, await database.ScalarAsync("SELECT sign_count FROM passkeys"));
     }
 
     [PostgresFact]

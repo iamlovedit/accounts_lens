@@ -44,6 +44,9 @@ internal sealed class VaultRepository(AccountsLensDbContext database)
     public async Task<PagedResult<VaultHistoryEntry>?> FindHistoryAsync(Guid ownerId, Guid accountId, int page,
         int pageSize, bool currentOnly, CredentialKind? kind, CancellationToken cancellationToken)
     {
+        if (currentOnly)
+            return await FindCurrentAsync(ownerId, accountId, page, pageSize, kind, cancellationToken);
+
         var history = Versions.AsNoTracking().Where(version => version.AccountId == accountId)
             .Select(version => new
             {
@@ -54,11 +57,6 @@ internal sealed class VaultRepository(AccountsLensDbContext database)
         if (kind.HasValue)
         {
             history = history.Where(item => item.Version.Kind == kind.Value);
-        }
-
-        if (currentOnly)
-        {
-            history = history.Where(item => item.IsCurrent);
         }
 
         var total = await OwnedAccount(ownerId, accountId)
@@ -75,6 +73,36 @@ internal sealed class VaultRepository(AccountsLensDbContext database)
                 item.Version.Revision, item.Version.ChangedAt, item.Version.ChangedByUserId, item.IsCurrent))
             .ToListAsync(cancellationToken);
         return new PagedResult<VaultHistoryEntry>(entries, page, pageSize, total.Value);
+    }
+
+    private async Task<PagedResult<VaultHistoryEntry>?> FindCurrentAsync(Guid ownerId, Guid accountId,
+        int page, int pageSize, CredentialKind? kind, CancellationToken cancellationToken)
+    {
+        // One reverse index lookup per kind. Project before UNION ALL to exclude both encrypted payloads.
+        var kinds = kind.HasValue ? [kind.Value] : Enum.GetValues<CredentialKind>();
+        var latest = kinds.Select(type => Versions
+                .Where(version => version.AccountId == accountId && version.Kind == type)
+                .OrderByDescending(version => version.Revision).Take(1)
+                .Select(version => new
+                {
+                    version.AccountId, Id = (Guid?)version.Id, version.Kind, version.Change, version.Revision,
+                    version.ChangedAt, version.ChangedByUserId
+                }))
+            .Aggregate((left, right) => left.Concat(right));
+
+        // An empty left join distinguishes an owned account with no matching version from a missing account.
+        var rows = await (from account in OwnedAccount(ownerId, accountId)
+                          join version in latest on account.Id equals version.AccountId into matches
+                          from version in matches.DefaultIfEmpty()
+                          orderby version.Revision descending, version.Id descending
+                          select version.Id == null ? null : new VaultHistoryEntry(version.Id.Value, version.Kind,
+                              version.Change, version.Revision, version.ChangedAt, version.ChangedByUserId, true))
+            .ToListAsync(cancellationToken);
+        if (rows.Count == 0) return null;
+
+        var entries = rows.OfType<VaultHistoryEntry>().ToArray();
+        return new PagedResult<VaultHistoryEntry>(entries.Skip((page - 1) * pageSize).Take(pageSize).ToArray(),
+            page, pageSize, entries.Length);
     }
 
     public Task<CredentialLookup?> FindVersionAsync(Guid ownerId, Guid accountId, Guid versionId,

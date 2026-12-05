@@ -1,6 +1,5 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
-using System.Text;
 using AccountsLens.Application.Persistence.Caching;
 using AccountsLens.Contracts.Auth;
 
@@ -9,45 +8,34 @@ namespace AccountsLens.Application.Auth;
 /// <summary>
 /// 基于 <see cref="ICacheRepository"/> 的 Redis 会话存储；键自动带全局 KeyPrefix。
 /// </summary>
-public sealed class RedisSessionStore(ICacheRepository cache, ILogger<RedisSessionStore>? logger = null) : ISessionStore
+public sealed class RedisSessionStore(ICacheRepository cache, TimeProvider clock, ILogger<RedisSessionStore>? logger = null) : ISessionStore
 {
     private const int SessionBatchSize = 128;
     private const string SessionPrefix = "session:";
-    private const string IndexInitializedKey = "session-index:v1:initialized";
+    internal const string IndexPrefix = "session-index:";
+    private const string IndexInitializedKey = "session-index:v2:initialized";
 
     public async Task<string> CreateAsync(AuthSession session, TimeSpan ttl)
     {
         var sessionId = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        await cache.SetAsync(Key(sessionId), session, ttl);
         try
         {
-            await cache.IndexAsync(Index(session.UserId), sessionId, ttl);
+            await cache.CreateSessionAsync(sessionId, session, ttl);
+            return sessionId;
         }
         catch
         {
+            // Redis may have applied the write before the connection failed.
             try { await RemoveAsync(sessionId); }
-            catch (Exception) { logger?.LogError("Failed to revoke a newly created session after indexing failed"); }
+            catch (Exception) { logger?.LogError("Failed to revoke a newly created session after a cache failure"); }
             throw;
         }
-
-        return sessionId;
     }
 
-    public async Task<AuthSession?> GetAndRefreshAsync(string sessionId, TimeSpan ttl, SessionClient? client = null)
-    {
-        var session = await cache.RefreshJsonAsync<AuthSession>(Key(sessionId), ttl, "lastActiveAtUnixMs", client);
-        if (session is not null)
-        {
-            await cache.IndexAsync(Index(session.UserId), sessionId, ttl);
-        }
+    public Task<AuthSession?> GetAndRefreshAsync(string sessionId, TimeSpan ttl, SessionClient? client = null) =>
+        cache.RefreshSessionAsync(sessionId, ttl, client);
 
-        return session;
-    }
-
-    public Task<bool> RemoveAsync(string sessionId)
-    {
-        return cache.RemoveAsync(Key(sessionId));
-    }
+    public Task<bool> RemoveAsync(string sessionId) => cache.RemoveSessionAsync(sessionId);
 
     public async Task<IReadOnlyList<ActiveSessionInfo>> ListActiveAsync(Guid userId, string currentSessionId,
         CancellationToken cancellationToken)
@@ -59,7 +47,7 @@ public sealed class RedisSessionStore(ICacheRepository cache, ILogger<RedisSessi
             cancellationToken.ThrowIfCancellationRequested();
             var sessions = await Task.WhenAll(batch.Select(async sessionId =>
             {
-                var time = DateTimeOffset.UtcNow;
+                var time = clock.GetUtcNow();
                 var entry = await cache.GetExpiringAsync<AuthSession>(Key(sessionId));
                 if (entry is not { Value: { } session, Ttl: var ttl } || session.UserId != userId)
                 {
@@ -133,11 +121,7 @@ public sealed class RedisSessionStore(ICacheRepository cache, ILogger<RedisSessi
 
         await foreach (var key in cache.ScanKeysAsync(SessionPrefix, cancellationToken))
         {
-            var entry = await cache.GetExpiringAsync<AuthSession>(key);
-            if (entry is { Value: { } session, Ttl: var ttl })
-            {
-                await cache.IndexAsync(Index(session.UserId), key[SessionPrefix.Length..], ttl);
-            }
+            await cache.IndexExistingSessionAsync(key[SessionPrefix.Length..]);
         }
 
         await cache.SetAsync(IndexInitializedKey, true);
@@ -145,11 +129,11 @@ public sealed class RedisSessionStore(ICacheRepository cache, ILogger<RedisSessi
 
     // The digest is a management reference, independent of the bearer value accepted by authentication.
     private static Guid ManagementId(string sessionId) =>
-        new(SHA256.HashData(Encoding.UTF8.GetBytes(sessionId)).AsSpan(0, 16));
+        new(Fingerprint.Hash(sessionId).AsSpan(0, 16));
 
-    private static string Index(Guid userId) => $"session-index:{userId:N}";
+    internal static string Index(Guid userId) => $"{IndexPrefix}{userId:N}";
 
-    private static string Key(string sessionId)
+    internal static string Key(string sessionId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         return SessionPrefix + sessionId;

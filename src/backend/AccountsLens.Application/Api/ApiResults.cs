@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using AccountsLens.Contracts;
@@ -33,6 +34,12 @@ public static class ApiResults
     {
         var envelope = new ErrorEnvelope(false, code, message, ResolveTraceId(context), details);
         return WriteJsonAsync(context, status, envelope);
+    }
+
+    internal static Task WriteRateLimitAsync(HttpContext context, TimeSpan window, string message)
+    {
+        context.Response.Headers.RetryAfter = window.TotalSeconds.ToString(CultureInfo.InvariantCulture);
+        return WriteErrorAsync(context, HttpStatusCode.TooManyRequests, ErrorCode.RateLimitExceeded, message);
     }
 
     internal static string ResolveTraceId(HttpContext context)

@@ -52,6 +52,5 @@ public enum PasswordChangeStatus
     Changed,
     SessionRevocationIncomplete,
     IncorrectPassword,
-    RateLimited,
     UserNotFound
 }

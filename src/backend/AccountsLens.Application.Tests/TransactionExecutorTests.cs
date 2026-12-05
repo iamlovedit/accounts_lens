@@ -468,6 +468,7 @@ public class TransactionExecutorTests
         {
             collection.AddScoped<TransactionWork>();
             collection.AddScoped<DisposalFailureWork>();
+            collection.AddSingleton(TimeProvider.System);
             collection.AddScoped<IEventService, EventService>();
             collection.AddHttpContextAccessor();
             collection.AddScoped<ICurrentUser, HttpContextCurrentUser>();

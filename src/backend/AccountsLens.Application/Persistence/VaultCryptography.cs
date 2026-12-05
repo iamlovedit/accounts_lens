@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using AccountsLens.Application.Api;
+using AccountsLens.Application.Services;
 using AccountsLens.Application.Options;
 using AccountsLens.Application.Persistence.Models;
 using AccountsLens.Contracts.Vault;

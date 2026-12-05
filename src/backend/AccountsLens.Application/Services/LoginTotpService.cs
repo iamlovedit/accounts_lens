@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using System.Text;
+using AccountsLens.Contracts;
 using AccountsLens.Application.Auth;
 using AccountsLens.Application.Events;
 using AccountsLens.Application.Persistence;
@@ -20,12 +20,13 @@ internal sealed class LoginTotpService(
     TimeProvider clock)
 {
     private static readonly TimeSpan FlowLifetime = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan AttemptWindow = TimeSpan.FromMinutes(1);
 
     public async Task<LoginTotpStatus> StatusAsync(CancellationToken ct)
     {
-        var user = await CurrentUserAsync(ct);
-        return new LoginTotpStatus(user.LoginTotpBindingId.HasValue);
+        var id = current.UserId ?? throw AuthenticationRequired();
+        return await users.SelectSingleAsync(user => user.Id == id,
+            user => new LoginTotpStatus(user.LoginTotpBindingId.HasValue), ct)
+            ?? throw AuthenticationRequired();
     }
 
     public async Task<LoginTotpSetup> StartAsync(StartTotpSetupRequest request, CancellationToken ct)
@@ -34,14 +35,14 @@ internal sealed class LoginTotpService(
         await CheckAttemptsAsync("setup", user.Id);
         RequirePassword(user, request.CurrentPassword);
         if (user.LoginTotpBindingId.HasValue)
-            throw new LoginTotpException(LoginTotpFailure.AlreadyEnabled);
+            throw new BusinessException(ErrorCode.TotpFlowInvalid, "已启用两步验证，请刷新状态");
 
         var id = Guid.NewGuid();
         var key = RandomNumberGenerator.GetBytes(LoginTotp.SecretBytes);
         try
         {
             if (!cryptography.Available)
-                throw new LoginTotpException(LoginTotpFailure.Unavailable);
+                throw Unavailable();
 
             var ciphertext = cryptography.Protect(key, SecretContext(user.Id, id));
             var setup = new SetupFlow(ciphertext, PasswordStamp(user), clock.GetUtcNow() + FlowLifetime);
@@ -65,11 +66,11 @@ internal sealed class LoginTotpService(
         var setup = await cache.GetAsync<SetupFlow>(cacheKey);
         if (user.LoginTotpBindingId.HasValue || setup is null || setup.ExpiresAt <= clock.GetUtcNow() ||
             setup.PasswordStamp != PasswordStamp(user))
-            throw new LoginTotpException(LoginTotpFailure.FlowInvalid);
+            throw InvalidFlow();
 
         var step = ValidateCode(user.Id, request.SetupId, setup.Ciphertext, request.Code);
         if (!await cache.CompareExchangeAsync(cacheKey, setup, null, FlowLifetime))
-            throw new LoginTotpException(LoginTotpFailure.FlowInvalid);
+            throw InvalidFlow();
 
         user.LoginTotpBindingId = request.SetupId;
         user.LoginTotpCiphertext = setup.Ciphertext;
@@ -84,7 +85,7 @@ internal sealed class LoginTotpService(
         await CheckAttemptsAsync("setup", user.Id);
         RequirePassword(user, request.CurrentPassword);
         if (!user.LoginTotpBindingId.HasValue)
-            throw new LoginTotpException(LoginTotpFailure.FlowInvalid);
+            throw InvalidFlow();
 
         ValidateActiveCode(user, request.Code);
         user.LoginTotpBindingId = null;
@@ -107,16 +108,16 @@ internal sealed class LoginTotpService(
         var key = LoginKey(request.ChallengeId);
         var flow = await cache.GetAsync<LoginFlow>(key);
         if (flow is null || flow.ExpiresAt <= clock.GetUtcNow())
-            throw new LoginTotpException(LoginTotpFailure.FlowInvalid);
+            throw InvalidFlow();
 
         await CheckAttemptsAsync("login", flow.UserId);
         var user = await users.FindAsync(flow.UserId, ct);
         if (user is null || user.LoginTotpBindingId != flow.BindingId || PasswordStamp(user) != flow.PasswordStamp)
-            throw new LoginTotpException(LoginTotpFailure.FlowInvalid);
+            throw InvalidFlow();
 
         var step = ValidateActiveCode(user, request.Code);
         if (!await cache.CompareExchangeAsync(key, flow, null, FlowLifetime))
-            throw new LoginTotpException(LoginTotpFailure.FlowInvalid);
+            throw InvalidFlow();
 
         // AuthService persists the consumed step with the successful sign-in event.
         user.LoginTotpLastStep = step;
@@ -127,7 +128,7 @@ internal sealed class LoginTotpService(
     {
         if (current.UserId is { } id && await users.FindAsync(id, ct) is { } user)
             return user;
-        throw new LoginTotpException(LoginTotpFailure.AuthenticationRequired);
+        throw AuthenticationRequired();
     }
 
     private async Task SaveBindingAsync(SecurityEventType type, CancellationToken ct)
@@ -139,34 +140,43 @@ internal sealed class LoginTotpService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new LoginTotpException(LoginTotpFailure.FlowInvalid);
+            throw InvalidFlow();
         }
     }
 
-    private async Task CheckAttemptsAsync(string purpose, Guid userId)
-    {
-        if (await cache.IncrementAsync($"login-totp:attempts:{purpose}:{userId:N}", AttemptWindow) > 5)
-            throw new LoginTotpException(LoginTotpFailure.RateLimited);
-    }
+    private Task CheckAttemptsAsync(string purpose, Guid userId) =>
+        cache.CheckAttemptsAsync($"login-totp:attempts:{purpose}", userId);
+
+    private static BusinessException AuthenticationRequired() =>
+        new(ErrorCode.AuthenticationRequired, "未登录或会话已过期");
+
+    private static BusinessException Unavailable() =>
+        new(ErrorCode.LoginTotpUnavailable, "两步验证暂不可用，请稍后再试");
+
+    private static BusinessException InvalidCode() =>
+        new(ErrorCode.InvalidTotpCode, "验证码错误或已使用，请输入新的验证码");
+
+    internal static BusinessException InvalidFlow() =>
+        new(ErrorCode.TotpFlowInvalid, "验证流程已失效，请重新开始");
 
     private static void RequirePassword(UserEntity user, string password)
     {
         if (!PasswordHasher.Verify(password, user.PasswordHash))
-            throw new LoginTotpException(LoginTotpFailure.IncorrectPassword);
+            throw new BusinessException(ErrorCode.InvalidCredentials, "当前密码错误");
     }
 
     private long ValidateActiveCode(UserEntity user, string code)
     {
         var step = ValidateCode(user.Id, user.LoginTotpBindingId!.Value, user.LoginTotpCiphertext, code);
         if (step <= user.LoginTotpLastStep)
-            throw new LoginTotpException(LoginTotpFailure.InvalidCode);
+            throw InvalidCode();
         return step;
     }
 
     private long ValidateCode(Guid userId, Guid bindingId, byte[]? ciphertext, string code)
     {
         if (!cryptography.Available || ciphertext is null)
-            throw new LoginTotpException(LoginTotpFailure.Unavailable);
+            throw Unavailable();
 
         byte[] secret;
         try
@@ -175,13 +185,13 @@ internal sealed class LoginTotpService(
         }
         catch (CryptographicException)
         {
-            throw new LoginTotpException(LoginTotpFailure.Unavailable);
+            throw Unavailable();
         }
 
         try
         {
             return LoginTotp.Match(secret, code, clock.GetUtcNow()) ??
-                throw new LoginTotpException(LoginTotpFailure.InvalidCode);
+                throw InvalidCode();
         }
         finally
         {
@@ -192,32 +202,13 @@ internal sealed class LoginTotpService(
     private static string LoginKey(Guid id) => $"login-totp:login:{id:N}";
 
     private string SetupKey(Guid userId, Guid id) =>
-        $"login-totp:setup:{userId:N}:{id:N}:{Fingerprint(current.SessionId!)}";
+        $"login-totp:setup:{userId:N}:{id:N}:{Fingerprint.Hex(current.SessionId!)}";
 
     private static string SecretContext(Guid userId, Guid bindingId) =>
         $"login-totp:secret:1:{userId:N}:{bindingId:N}";
 
-    private static string PasswordStamp(UserEntity user) => Fingerprint(user.PasswordHash);
-
-    private static string Fingerprint(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    private static string PasswordStamp(UserEntity user) => Fingerprint.Hex(user.PasswordHash);
 
     private sealed record LoginFlow(Guid UserId, Guid BindingId, string PasswordStamp, DateTimeOffset ExpiresAt);
     private sealed record SetupFlow(byte[] Ciphertext, string PasswordStamp, DateTimeOffset ExpiresAt);
-}
-
-internal sealed class LoginTotpException(LoginTotpFailure reason) : Exception
-{
-    public LoginTotpFailure Reason { get; } = reason;
-}
-
-internal enum LoginTotpFailure
-{
-    AuthenticationRequired,
-    IncorrectPassword,
-    AlreadyEnabled,
-    InvalidCode,
-    FlowInvalid,
-    RateLimited,
-    Unavailable
 }

@@ -22,6 +22,27 @@ namespace AccountsLens.Application.Tests;
 /// </summary>
 public class AuthFlowTests
 {
+    private sealed class FixedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddYears(60);
+    }
+
+    [Fact]
+    public async Task LoginSessionAndSecurityEventUseTheApplicationClock()
+    {
+        var clock = new FixedClock();
+        await using var app = await AuthTestHost.CreateAsync(clock: clock);
+        using var client = app.GetTestClient();
+        using var login = await LoginAsync(client);
+        var cache = app.Services.GetRequiredService<ICacheRepository>();
+        var session = await cache.GetAsync<AuthSession>(RedisSessionStore.Key(ExtractSessionCookieValue(login)));
+        Assert.Equal(clock.GetUtcNow(), session!.CreatedAt);
+        Assert.Equal(clock.GetUtcNow().ToUnixTimeMilliseconds(), session.LastActiveAtUnixMs);
+        await using var scope = app.Services.CreateAsyncScope();
+        var events = scope.ServiceProvider.GetRequiredService<IRepository<SecurityEventEntity, Guid>>();
+        Assert.Equal(clock.GetUtcNow(), Assert.Single(await events.ListAsync()).OccurredAt);
+    }
+
     private const string Email = AuthTestHost.Email;
     private const string Password = AuthTestHost.Password;
     private const string CookieName = AuthTestHost.CookieName;
@@ -234,6 +255,27 @@ public class AuthFlowTests
     }
 
     [Fact]
+    public async Task LogoutWithSameIdempotencyKeyRevokesEachSession()
+    {
+        await using var app = await CreateApplicationAsync();
+        using var client = app.GetTestClient();
+        using var first = await LoginAsync(client);
+        using var second = await LoginAsync(client);
+        foreach (var login in new[] { first, second })
+        {
+            var cookie = ExtractSessionCookieHeader(login);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout");
+            request.Headers.Add("Origin", "http://localhost");
+            request.Headers.Add("Cookie", cookie);
+            request.Headers.Add("Idempotency-Key", "shared");
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.False(response.Headers.Contains("Idempotency-Replayed"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await SessionStatusAsync(client, cookie));
+        }
+    }
+
+    [Fact]
     public async Task LogoutRevokesSessionAndClearsCookie()
     {
         await using var app = await CreateApplicationAsync(seedUser: true);
@@ -250,6 +292,8 @@ public class AuthFlowTests
         Assert.Equal("no-store", logoutResponse.Headers.CacheControl?.ToString());
         var cleared = ExtractSessionSetCookie(logoutResponse);
         Assert.Contains("expires=", cleared, StringComparison.OrdinalIgnoreCase);
+        foreach (var attribute in new[] { "path=/", "secure", "httponly", "samesite=lax" })
+            Assert.Contains(attribute, cleared, StringComparison.OrdinalIgnoreCase);
 
         using var meRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/me");
         meRequest.Headers.Add("Cookie", cookie);
@@ -471,8 +515,8 @@ public class AuthFlowTests
         var firstAuth = first.ServiceProvider.GetRequiredService<AuthService>();
         var secondAuth = second.ServiceProvider.GetRequiredService<AuthService>();
         // Both requests have already loaded the same hash before either commits.
-        Assert.NotNull(await firstAuth.GetByIdAsync(user.Id));
-        Assert.NotNull(await secondAuth.GetByIdAsync(user.Id));
+        Assert.NotNull(await first.ServiceProvider.GetRequiredService<IRepository<UserEntity, Guid>>().FindAsync(user.Id));
+        Assert.NotNull(await second.ServiceProvider.GetRequiredService<IRepository<UserEntity, Guid>>().FindAsync(user.Id));
         Assert.Equal(new PasswordChangeResult(PasswordChangeStatus.Changed, 0),
             await firstAuth.ChangePasswordAsync(new ChangePasswordRequest(Password, NewPassword, NewPassword), default));
         const string differentPassword = "Another passphrase";

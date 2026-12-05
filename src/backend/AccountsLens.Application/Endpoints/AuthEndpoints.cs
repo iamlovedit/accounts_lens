@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using AccountsLens.Application.Api;
 using AccountsLens.Application.Auth;
@@ -26,7 +25,8 @@ public static class AuthEndpoints
             .AllowAnonymous()
             .WithRequestValidation<LoginRequest>()
             .RequireRateLimiting(RateLimitingServiceCollectionExtensions.LoginPolicyName);
-        group.MapPost("/logout", LogoutAsync).RequireAuthorization();
+        group.MapPost("/logout", LogoutAsync).RequireAuthorization()
+            .WithMetadata(new IdempotencyMiddleware.Bypass());
         group.MapGet("/me", MeAsync).RequireAuthorization();
         group.MapGet("/profile", ProfileAsync).RequireAuthorization().WithMetadata(new SensitiveResponse());
         group.MapPost("/password", ChangePasswordAsync).RequireAuthorization()
@@ -58,15 +58,17 @@ public static class AuthEndpoints
             : SignedIn(result.Session!, httpContext, authOptions.Value);
     }
 
+    private static CookieOptions SessionCookie() => new()
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = SameSiteMode.Lax,
+        Path = "/"
+    };
+
     internal static IResult SignedIn(LoginResult result, HttpContext httpContext, AuthOptions options)
     {
-        httpContext.Response.Cookies.Append(options.CookieName, result.SessionId, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Lax,
-            Path = "/"
-        });
+        httpContext.Response.Cookies.Append(options.CookieName, result.SessionId, SessionCookie());
         httpContext.Response.Headers.CacheControl = "no-store";
         return ApiResults.Ok(result.User);
     }
@@ -81,13 +83,7 @@ public static class AuthEndpoints
         }
 
         var options = authOptions.Value;
-        httpContext.Response.Cookies.Delete(options.CookieName, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Lax,
-            Path = "/"
-        });
+        httpContext.Response.Cookies.Delete(options.CookieName, SessionCookie());
         httpContext.Response.Headers.CacheControl = "no-store";
         return ApiResults.Ok<object?>(null);
     }
@@ -119,17 +115,9 @@ public static class AuthEndpoints
     }
 
     private static async Task<IResult> ChangePasswordAsync(ChangePasswordRequest request,
-        HttpContext context, IAuthService authService, CancellationToken cancellationToken)
+        IAuthService authService, CancellationToken cancellationToken)
     {
         var result = await authService.ChangePasswordAsync(request, cancellationToken);
-        if (result.Status == PasswordChangeStatus.RateLimited)
-        {
-            context.Response.Headers.RetryAfter = AuthService.PasswordChangeWindowSeconds.ToString(
-                CultureInfo.InvariantCulture);
-            throw new ApiException(HttpStatusCode.TooManyRequests, ErrorCode.RateLimitExceeded,
-                "验证请求过于频繁，请稍后再试");
-        }
-
         return result.Status switch
         {
             PasswordChangeStatus.Changed => ApiResults.Ok(new ChangePasswordResponse(result.RevokedCount)),

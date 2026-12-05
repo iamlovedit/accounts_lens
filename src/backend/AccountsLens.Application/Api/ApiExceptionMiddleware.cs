@@ -1,4 +1,5 @@
 using System.Net;
+using AccountsLens.Application.Services;
 using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -54,6 +55,32 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
         {
             await ApiResults.WriteErrorAsync(context, (HttpStatusCode)exception.StatusCode,
                 ErrorCode.InvalidRequest, "请求格式不正确");
+        }
+        catch (BusinessException exception) when (exception.Code == ErrorCode.RateLimitExceeded)
+        {
+            await ApiResults.WriteRateLimitAsync(context, VerificationAttempts.Window, exception.Message);
+        }
+        catch (BusinessException exception)
+        {
+            var status = exception.Code switch
+            {
+                ErrorCode.InvalidRequest => HttpStatusCode.BadRequest,
+                ErrorCode.AuthenticationRequired => HttpStatusCode.Unauthorized,
+                ErrorCode.InvalidCredentials or ErrorCode.InvalidTotpCode or ErrorCode.VaultLocked
+                    or ErrorCode.VaultUnlockFailed => HttpStatusCode.Forbidden,
+                ErrorCode.VaultAccountNotFound or ErrorCode.VaultCredentialNotFound => HttpStatusCode.NotFound,
+                ErrorCode.ConcurrencyConflict or ErrorCode.VaultCredentialInUse or ErrorCode.IdempotencyKeyReused
+                    or ErrorCode.TotpFlowInvalid => HttpStatusCode.Conflict,
+                ErrorCode.VaultUnavailable or ErrorCode.LoginTotpUnavailable => HttpStatusCode.ServiceUnavailable,
+                _ => HttpStatusCode.InternalServerError
+            };
+            if (status == HttpStatusCode.InternalServerError)
+            {
+                logger.LogError("Unmapped business error {Code}", exception.Code);
+                await ApiResults.WriteErrorAsync(context, status, ErrorCode.InternalError, "服务器内部错误");
+                return;
+            }
+            await ApiResults.WriteErrorAsync(context, status, exception.Code, exception.Message);
         }
         catch (ApiException exception)
         {

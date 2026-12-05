@@ -6,6 +6,7 @@ using AccountsLens.Application.Options;
 using AccountsLens.Application.Persistence.Caching;
 using AccountsLens.Application.Persistence.Models;
 using AccountsLens.Application.Persistence.Repositories;
+using AccountsLens.Contracts;
 using AccountsLens.Contracts.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -20,16 +21,15 @@ internal sealed class AuthService(
     IEventService events,
     ICurrentUser currentUser,
     IOptions<AuthOptions> options,
+    TimeProvider clock,
     ILogger<AuthService> logger)
-    : ServiceBase<UserEntity, Guid>(repository), IAuthService
+    : IAuthService
 {
-    internal const int PasswordChangeWindowSeconds = 60;
-
     public async Task<PasswordLoginResult?> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default,
         IPAddress? remoteAddress = null, SessionClient? client = null)
     {
         var email = request.Email.Trim().ToLowerInvariant();
-        var user = await Repository.FirstOrDefaultAsync(u => u.Email == email, cancellationToken);
+        var user = await repository.FirstOrDefaultAsync(u => u.Email == email, cancellationToken);
 
         // 用户不存在时仍以哑哈希完成一次校验，避免通过响应时序探测账号是否存在。
         var passwordValid = PasswordHasher.Verify(request.Password,
@@ -43,7 +43,7 @@ internal sealed class AuthService(
         if (user.LoginTotpBindingId is { } bindingId)
             return new PasswordLoginResult(Challenge: await totp.IssueLoginAsync(user, bindingId));
 
-        var session = await CreateSessionAsync(user, LoginMethod.Password, remoteAddress, client, cancellationToken);
+        var session = await CreateSessionAsync(Map(user), user, remoteAddress, client, cancellationToken);
         return session is null ? null : new PasswordLoginResult(Session: session);
     }
 
@@ -53,25 +53,30 @@ internal sealed class AuthService(
         try
         {
             var user = await totp.AcceptLoginAsync(request, cancellationToken);
-            return await CreateSessionAsync(user, LoginMethod.Password, remoteAddress, client, cancellationToken) ??
-                throw new LoginTotpException(LoginTotpFailure.FlowInvalid);
+            return await CreateSessionAsync(Map(user), user, remoteAddress, client, cancellationToken) ??
+                throw LoginTotpService.InvalidFlow();
         }
-        catch (LoginTotpException error) when (error.Reason == LoginTotpFailure.InvalidCode)
+        catch (BusinessException error) when (error.Code == ErrorCode.InvalidTotpCode)
         {
             await RecordLoginFailureAsync(cancellationToken);
             throw;
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new LoginTotpException(LoginTotpFailure.FlowInvalid);
+            throw LoginTotpService.InvalidFlow();
         }
     }
 
-    internal async Task<LoginResult?> CreateSessionAsync(UserEntity user, LoginMethod method,
+    internal Task<LoginResult?> CreatePasskeySessionAsync(CurrentUserResponse user,
+        IPAddress? remoteAddress, SessionClient client, CancellationToken cancellationToken) =>
+        CreateSessionAsync(user, null, remoteAddress, client, cancellationToken);
+
+    private async Task<LoginResult?> CreateSessionAsync(CurrentUserResponse user, UserEntity? passwordUser,
         IPAddress? remoteAddress, SessionClient? client, CancellationToken cancellationToken)
     {
+        var method = passwordUser is null ? LoginMethod.Passkey : LoginMethod.Password;
         var source = LoginEventSource.From(method, remoteAddress);
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.GetUtcNow();
         var session = new AuthSession(user.Id, user.Email, user.Role.ToString(),
             now, source.Method, source.Network, client?.Device, client?.Browser, now.ToUnixTimeMilliseconds());
         var sessionId = await sessions.CreateAsync(session,
@@ -79,9 +84,9 @@ internal sealed class AuthService(
         try
         {
             // Recheck the password and factor binding before publishing a new password session.
-            if (method == LoginMethod.Password && !await Repository.AnyAsync(
-                    candidate => candidate.Id == user.Id && candidate.PasswordHash == user.PasswordHash &&
-                        candidate.LoginTotpBindingId == user.LoginTotpBindingId,
+            if (passwordUser is not null && !await repository.AnyAsync(
+                    candidate => candidate.Id == user.Id && candidate.PasswordHash == passwordUser.PasswordHash &&
+                        candidate.LoginTotpBindingId == passwordUser.LoginTotpBindingId,
                     cancellationToken))
             {
                 await sessions.RemoveAsync(sessionId);
@@ -93,9 +98,9 @@ internal sealed class AuthService(
                 actorUserId: user.Id, actorRole: user.Role.ToString(),
                 loginSource: source,
                 cancellationToken: cancellationToken);
-            await SaveChangesAsync(cancellationToken);
+            await repository.SaveChangesAsync(cancellationToken);
 
-            return new LoginResult(sessionId, Map(user));
+            return new LoginResult(sessionId, user);
         }
         catch
         {
@@ -117,7 +122,7 @@ internal sealed class AuthService(
     {
         await events.SecurityAsync(SecurityEventType.LoginFailed, EventResult.Denied,
             cancellationToken: cancellationToken);
-        await SaveChangesAsync(cancellationToken);
+        await repository.SaveChangesAsync(cancellationToken);
     }
 
     public async Task LogoutAsync(string sessionId, CancellationToken cancellationToken = default)
@@ -125,7 +130,7 @@ internal sealed class AuthService(
         await sessions.RemoveAsync(sessionId);
         await events.SecurityAsync(SecurityEventType.Logout, EventResult.Success,
             cancellationToken: cancellationToken);
-        await SaveChangesAsync(cancellationToken);
+        await repository.SaveChangesAsync(cancellationToken);
     }
 
     public Task<IReadOnlyList<ActiveSessionInfo>> ListActiveSessionsAsync(Guid userId, string currentSessionId,
@@ -139,7 +144,7 @@ internal sealed class AuthService(
         {
             await events.SecurityAsync(SecurityEventType.SessionRevoked, EventResult.Success,
                 cancellationToken: cancellationToken);
-            await SaveChangesAsync(cancellationToken);
+            await repository.SaveChangesAsync(cancellationToken);
         }
 
         return result;
@@ -152,7 +157,7 @@ internal sealed class AuthService(
         {
             await events.SecurityAsync(SecurityEventType.OtherSessionsRevoked, EventResult.Success,
                 details: JsonSerializer.Serialize(new { revokedCount }), cancellationToken: cancellationToken);
-            await SaveChangesAsync(cancellationToken);
+            await repository.SaveChangesAsync(cancellationToken);
         }
 
         return revokedCount;
@@ -166,8 +171,8 @@ internal sealed class AuthService(
             return null;
         }
 
-        var user = await Repository.FindAsync(userId, cancellationToken);
-        return user is null ? null : Map(user);
+        return await repository.SelectSingleAsync(user => user.Id == userId,
+            user => new CurrentUserResponse(user.Id, user.Email, user.DisplayName, user.Role), cancellationToken);
     }
 
     public async Task<PasswordChangeResult> ChangePasswordAsync(ChangePasswordRequest request,
@@ -178,13 +183,9 @@ internal sealed class AuthService(
             return new(PasswordChangeStatus.UserNotFound);
         }
 
-        if (await cache.IncrementAsync($"password-change-attempts:{userId:N}",
-                TimeSpan.FromSeconds(PasswordChangeWindowSeconds)) > 5)
-        {
-            return new(PasswordChangeStatus.RateLimited);
-        }
+        await cache.CheckAttemptsAsync("password-change-attempts", userId);
 
-        var user = await Repository.FindAsync(userId, cancellationToken);
+        var user = await repository.FindAsync(userId, cancellationToken);
         if (user is null)
         {
             return new(PasswordChangeStatus.UserNotFound);
@@ -194,17 +195,17 @@ internal sealed class AuthService(
         {
             await events.SecurityAsync(SecurityEventType.PasswordChangeFailed, EventResult.Denied,
                 cancellationToken: cancellationToken);
-            await SaveChangesAsync(cancellationToken);
+            await repository.SaveChangesAsync(cancellationToken);
             return new(PasswordChangeStatus.IncorrectPassword);
         }
 
         user.PasswordHash = PasswordHasher.Hash(request.NewPassword);
-        user.UpdatedAt = DateTimeOffset.UtcNow;
+        user.UpdatedAt = clock.GetUtcNow();
         await events.SecurityAsync(SecurityEventType.PasswordChanged, EventResult.Success,
             cancellationToken: cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         // Once the write starts, complete it and revoke sessions independently of the HTTP request.
-        await SaveChangesAsync(CancellationToken.None);
+        await repository.SaveChangesAsync(CancellationToken.None);
 
         try
         {

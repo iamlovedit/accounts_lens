@@ -37,7 +37,7 @@ pnpm dev
 
 ## Docker 单镜像部署
 
-在仓库根目录执行 `docker build -t accounts-lens:local .`。镜像默认以 Production 运行，由 ASP.NET Core 在同一端口提供 React 页面、`/api` 和健康检查。运行时无需 Node.js。PostgreSQL 和 Redis 独立运行。
+在仓库根目录执行 `docker build -t accounts-lens:local .`。镜像默认以 Production 运行，由 ASP.NET Core 在同一端口提供 React 页面、`/api` 和健康检查。运行时无需 Node.js。PostgreSQL 和 Redis 6.2+ 独立运行。
 
 复用本仓库 Compose 依赖时，先按快速开始配置 `.env`，再准备仅本机可读的 `app.env`。将以下占位值替换为实际配置，数据库名、用户名和密码与 Compose 保持一致。
 

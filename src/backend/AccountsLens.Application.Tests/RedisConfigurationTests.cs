@@ -1,3 +1,4 @@
+using AccountsLens.Application.Persistence.Caching;
 using AccountsLens.Application.Options;
 using AccountsLens.Application.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +8,25 @@ namespace AccountsLens.Application.Tests;
 
 public class RedisConfigurationTests
 {
+    [RedisFact]
+    public async Task OnlyCurrentTokenCanReleaseReacquiredLease()
+    {
+        await using var services = RedisTestServices.Create(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Redis"] = Environment.GetEnvironmentVariable("ACCOUNTS_LENS_TEST_REDIS"),
+            ["Redis:KeyPrefix"] = $"lease-test:{Guid.NewGuid():N}:"
+        });
+        var cache = services.GetRequiredService<ICacheRepository>();
+        var ttl = TimeSpan.FromMinutes(1);
+        Assert.True(await cache.TryAddAsync("lease", "first", ttl));
+        Assert.False(await cache.TryAddAsync("lease", "second", ttl));
+        Assert.True(await cache.CompareExchangeAsync("lease", "first", null, ttl));
+        Assert.True(await cache.TryAddAsync("lease", "second", ttl));
+        Assert.False(await cache.CompareExchangeAsync("lease", "first", null, ttl));
+        Assert.Equal("second", await cache.GetAsync<string>("lease"));
+        Assert.True(await cache.CompareExchangeAsync("lease", "second", null, ttl));
+    }
+
     [Fact]
     public void MissingConnectionStringFailsFast()
     {

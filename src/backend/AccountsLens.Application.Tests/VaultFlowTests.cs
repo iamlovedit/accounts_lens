@@ -1,3 +1,4 @@
+using AccountsLens.Application.Services;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Json;
@@ -17,6 +18,21 @@ namespace AccountsLens.Application.Tests;
 
 public class VaultFlowTests
 {
+    [Fact]
+    public void MetadataNeedsNoVersionIdsAndExplicitRemovalsStillReceiveDistinctIds()
+    {
+        Assert.Equal(default, RevisionIds.For(new UpdateVaultAccount(1, IsStarred: true)));
+        var ids = RevisionIds.For(new UpdateVaultAccount(1, Password: new PasswordUpdate(null), Totp: new TotpUpdate(null)));
+        Assert.Equal(Guid.Empty, ids.LoginName);
+        Assert.Equal(Guid.Empty, ids.SshKeyPair);
+        Assert.NotEqual(Guid.Empty, ids.Password);
+        Assert.NotEqual(Guid.Empty, ids.Totp);
+        Assert.NotEqual(ids.Password, ids.Totp);
+        var created = RevisionIds.For(new CreateVaultAccount("site", "Example", "account"));
+        Assert.NotEqual(Guid.Empty, created.LoginName);
+        Assert.Equal(Guid.Empty, created.Password);
+    }
+
     private const string UserPassword = "Test-platform-password-2026";
     private const string OldPassword = " test-external-old-password ";
     private const string NewPassword = " test-external-new-password ";
@@ -360,6 +376,17 @@ public class VaultFlowTests
             HttpStatusCode.NotFound, "VAULT_ACCOUNT_NOT_FOUND");
         await AssertErrorAsync(app, owner, HttpMethod.Get, account + "/history?kind=1",
             HttpStatusCode.BadRequest, "INVALID_REQUEST");
+        var currentPage = await SendAsync(app, owner, HttpMethod.Get,
+            account + "/history?currentOnly=true&page=2&pageSize=1", HttpStatusCode.OK);
+        Assert.Equal(3, currentPage.GetProperty("totalCount").GetInt32());
+        Assert.Equal(current.GetProperty("items")[1].GetProperty("id").GetGuid(),
+            Assert.Single(currentPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var empty = await SendAsync(app, owner, HttpMethod.Get,
+            account + "/history?currentOnly=true&kind=sshKeyPair", HttpStatusCode.OK);
+        Assert.Equal(0, empty.GetProperty("totalCount").GetInt32());
+        Assert.Empty(empty.GetProperty("items").EnumerateArray());
+        await AssertErrorAsync(app, other, HttpMethod.Get, account + "/history?currentOnly=true",
+            HttpStatusCode.NotFound, "VAULT_ACCOUNT_NOT_FOUND");
         Assert.Equal(3, current.GetProperty("totalCount").GetInt32());
         Assert.All(current.GetProperty("items").EnumerateArray(), item =>
             Assert.True(item.GetProperty("isCurrent").GetBoolean()));
@@ -757,7 +784,7 @@ public class VaultFlowTests
     [Fact]
     public async Task SlidingRenewalCannotRestoreARemovedSession()
     {
-        var sessions = new RedisSessionStore(new InMemoryCacheRepository());
+        var sessions = new RedisSessionStore(new InMemoryCacheRepository(), TimeProvider.System);
         var ttl = TimeSpan.FromMinutes(1);
         var sessionId = await sessions.CreateAsync(new AuthSession(Guid.NewGuid(), "test@example.test",
             "PlatformAdmin", DateTimeOffset.UtcNow), ttl);

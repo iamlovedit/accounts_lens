@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AccountsLens.Application.Auth;
@@ -22,7 +20,7 @@ internal sealed class PasskeyChallenges(ICacheRepository cache, ICurrentUser cur
         var prefix = $"passkey:{purpose}:{id:N}";
         if (purpose == PasskeyPurpose.Login) return prefix;
         var session = current.SessionId ?? throw new InvalidOperationException("Session required.");
-        var key = $"{prefix}:{current.UserId:N}:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(session)))}";
+        var key = $"{prefix}:{current.UserId:N}:{Fingerprint.Hex(session)}";
         return accountId is null ? key : $"{key}:{accountId:N}";
     }
 
@@ -34,10 +32,6 @@ internal sealed class PasskeyChallenges(ICacheRepository cache, ICurrentUser cur
         return new PasskeyOptions(id, JsonSerializer.Deserialize<JsonElement>(options));
     }
 
-    public async Task<Challenge?> TakeAsync(PasskeyPurpose purpose, Guid id, Guid? accountId = null)
-    {
-        var key = Key(purpose, id, accountId);
-        var value = await cache.GetAsync<Challenge>(key);
-        return value != null && await cache.CompareExchangeAsync(key, value, null, Lifetime) ? value : null;
-    }
+    public Task<Challenge?> TakeAsync(PasskeyPurpose purpose, Guid id, Guid? accountId = null) =>
+        cache.TakeAsync<Challenge>(Key(purpose, id, accountId));
 }

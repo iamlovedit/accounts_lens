@@ -1,9 +1,6 @@
-using System.Globalization;
-using System.Net;
 using System.Threading.RateLimiting;
 using AccountsLens.Application.Api;
 using AccountsLens.Application.Options;
-using AccountsLens.Contracts;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
@@ -43,10 +40,7 @@ public static class RateLimitingServiceCollectionExtensions
             {
                 var settings = context.HttpContext.RequestServices
                     .GetRequiredService<IOptions<RateLimitOptions>>().Value;
-                context.HttpContext.Response.Headers.RetryAfter =
-                    settings.LoginWindowSeconds.ToString(CultureInfo.InvariantCulture);
-                await ApiResults.WriteErrorAsync(context.HttpContext,
-                    HttpStatusCode.TooManyRequests, ErrorCode.RateLimitExceeded,
+                await ApiResults.WriteRateLimitAsync(context.HttpContext, TimeSpan.FromSeconds(settings.LoginWindowSeconds),
                     "登录请求过于频繁，请稍后再试");
             };
         });

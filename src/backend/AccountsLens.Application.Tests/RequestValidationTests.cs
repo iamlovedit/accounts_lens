@@ -1,3 +1,5 @@
+using AccountsLens.Application.Validation;
+using AccountsLens.Contracts.Vault;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -18,6 +20,22 @@ namespace AccountsLens.Application.Tests;
 
 public class RequestValidationTests
 {
+    [Fact]
+    public void CreateAndUpdateRejectTheSameInvalidWebsiteFieldsButAllowPartialUpdates()
+    {
+        var create = new CreateVaultAccountValidator();
+        var update = new UpdateVaultAccountValidator();
+        var invalid = new CreateVaultAccount("Bad Provider", new string('x', 121), "\n", Note: "\0");
+        var changes = new UpdateVaultAccount(1, invalid.Provider, invalid.DisplayName, invalid.LoginName, Note: invalid.Note);
+        var errors = create.Validate(invalid).Errors;
+        Assert.Equal(new[] { "DisplayName", "LoginName", "Note", "Provider" },
+            errors.Select(error => error.PropertyName).Order());
+        Assert.Equal(errors.Select(error => (error.PropertyName, error.ErrorMessage)).Order(),
+            update.Validate(changes).Errors.Select(error => (error.PropertyName, error.ErrorMessage)).Order());
+        Assert.True(update.Validate(new UpdateVaultAccount(1, IsStarred: true)).IsValid);
+        Assert.False(create.Validate(new CreateVaultAccount(null, "Name", null)).IsValid);
+    }
+
     [Theory]
     [InlineData("not-an-email", "", "email", "password")]
     [InlineData(null, null, "email", "password")]
