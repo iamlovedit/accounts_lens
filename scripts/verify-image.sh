@@ -4,7 +4,7 @@ set -euo pipefail
 image="${1:?Usage: bash scripts/verify-image.sh IMAGE}"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project="accounts-lens-smoke-$$-$RANDOM"
-compose=(docker compose --env-file /dev/null -f "$script_dir/../docker-compose.yml" -p "$project")
+compose=(docker compose --env-file /dev/null -f "$script_dir/../compose.yaml" -p "$project")
 app="$project-app"
 
 cleanup() {

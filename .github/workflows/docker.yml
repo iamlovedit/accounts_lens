@@ -125,6 +125,9 @@ jobs:
     needs: build-image
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    concurrency:
+      group: ghcr-publish
+      queue: max
     permissions:
       packages: write
     steps:
@@ -139,13 +142,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish and verify the version tag
+      - name: Publish and verify the version and latest tags
+        shell: bash
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           tag="$image:$GITHUB_REF_NAME"
+          latest="$image:latest"
           docker buildx imagetools create --tag "$tag" \
             "$image@$(cat digest-amd64)" "$image@$(cat digest-arm64)"
           docker buildx imagetools inspect "$tag" --raw | jq -e '
             [.manifests[].platform | select(.os == "linux") | .architecture]
             | sort == ["amd64", "arm64"]'
+          version_digest="$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')"
+          docker buildx imagetools create --tag "$latest" "$image@$version_digest"
+          latest_digest="$(docker buildx imagetools inspect "$latest" --format '{{.Manifest.Digest}}')"
+          if [[ "$version_digest" != "$latest_digest" ]]; then
+            echo '::error::Version and latest tags reference different image digests.'
+            exit 1
+          fi
+          printf 'Tag `%s` references `%s`.\n\n' "$latest" "$latest_digest" >> "$GITHUB_STEP_SUMMARY"
           docker buildx imagetools inspect "$tag" >> "$GITHUB_STEP_SUMMARY"
