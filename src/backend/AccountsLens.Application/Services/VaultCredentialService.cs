@@ -21,7 +21,7 @@ internal sealed class VaultCredentialService(VaultRepository repository, Account
         await unlock.RequireUnlockedAsync(ownerId, accountId, cancellationToken);
         var version = RequireCredential(await repository.FindVersionAsync(ownerId, accountId, versionId,
             cancellationToken));
-        var result = ReadCredential(version, ownerId);
+        var result = ReadCredential(version, ownerId, accountId);
         await AuditDisclosureAsync(AuditAction.VaultCredentialRevealed, version.Id, cancellationToken);
         return result;
     }
@@ -47,13 +47,13 @@ internal sealed class VaultCredentialService(VaultRepository repository, Account
     {
         await unlock.RequireUnlockedAsync(ownerId, accountId, cancellationToken);
         var version = RequireCredential(await repository.FindLatestTotpAsync(ownerId, accountId, cancellationToken));
-        var totp = ReadCredential(version, ownerId).Totp!;
+        var totp = ReadCredential(version, ownerId, accountId).Totp!;
         var result = VaultTotp.Generate(totp, clock.GetUtcNow());
         await AuditDisclosureAsync(AuditAction.VaultTotpGenerated, version.Id, cancellationToken);
         return result;
     }
 
-    private static VaultCredentialVersion RequireCredential(VaultRepository.CredentialLookup? match)
+    private static VaultRepository.CredentialPayload RequireCredential(VaultRepository.CredentialLookup? match)
     {
         var ownedAccount = match ?? throw VaultErrors.AccountNotFound();
         return ownedAccount.Version ?? throw VaultErrors.CredentialNotFound();
@@ -113,22 +113,23 @@ internal sealed class VaultCredentialService(VaultRepository repository, Account
 
         if (plaintext is not null)
         {
-            version.Payload = Protect(plaintext, VaultCryptography.CredentialContext(version, account.OwnerId));
+            version.Payload = Protect(plaintext,
+                VaultCryptography.CredentialContext(account.OwnerId, account.Id, kind, id, account.Revision));
         }
 
         repository.Add(version);
         return id;
     }
 
-    private VaultCredentialValue ReadCredential(VaultCredentialVersion version, Guid ownerId)
+    private VaultCredentialValue ReadCredential(VaultRepository.CredentialPayload version, Guid ownerId, Guid accountId)
     {
-        if (version.Change == CredentialChange.Removed)
+        if (version.Payload is null)
         {
             throw VaultErrors.CredentialNotFound();
         }
 
-        var plaintext = cryptography.Unprotect(version.Payload!,
-            VaultCryptography.CredentialContext(version, ownerId));
+        var plaintext = cryptography.Unprotect(version.Payload,
+            VaultCryptography.CredentialContext(ownerId, accountId, version.Kind, version.Id, version.Revision));
         try
         {
             return version.Kind == CredentialKind.Totp

@@ -4,7 +4,7 @@
 
 ## Docker 单镜像部署
 
-**GHCR 镜像地址** `ghcr.io/iamlovedit/accounts_lens:v0.1.1`
+**GHCR 镜像地址** `ghcr.io/iamlovedit/accounts_lens:latest`
 
 🐳 前端和 API 共用一个镜像，支持 `linux/amd64` 和 `linux/arm64`。仓库的 `compose.yaml` 一并启动应用、PostgreSQL 17 和 Redis 7，需要 Docker Compose 2.30 或以上版本。[GitHub Packages](https://github.com/iamlovedit/accounts_lens/pkgs/container/accounts_lens)
 

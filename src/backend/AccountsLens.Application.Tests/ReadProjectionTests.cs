@@ -6,6 +6,7 @@ using AccountsLens.Application.Persistence.Models;
 using AccountsLens.Application.Persistence.Repositories;
 using AccountsLens.Application.Services;
 using AccountsLens.Application.Tests.Support;
+using AccountsLens.Contracts.Vault;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -74,6 +75,105 @@ public class ReadProjectionTests
         var history = await new VaultRepository(db).FindHistoryAsync(owner, accountId, 1, 20, true, null, default);
         Assert.Empty(history!.Items);
         Assert.DoesNotContain("payload", commands.AssertSingleProjection());
+    }
+
+    [PostgresFact]
+    public async Task VaultPagesPreserveTotalsOwnershipAndCurrentFlagsWithoutReadingCiphertext()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var commands = new ReadCommands();
+        await using var services = PersistenceTestServices.Create(settings: new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Postgres"] = database.ConnectionString
+        }, configureServices: collection =>
+            collection.AddDbContext<AccountsLensDbContext>(options => options.AddInterceptors(commands)));
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AccountsLensDbContext>();
+        await db.Database.EnsureCreatedAsync();
+        var repository = new VaultRepository(db);
+        var (owner, account, original) = await SeedVaultAsync(db);
+        commands.Sql.Clear();
+
+        Assert.Equal(3, (await repository.ListAsync(owner, 1, 100, default)).TotalCount);
+        Assert.DoesNotContain("count(", commands.AssertSingleProjection());
+        var first = await repository.ListAsync(owner, 1, 2, default);
+        Assert.Equal(3, first.TotalCount);
+        Assert.Equal(2, first.Items.Count);
+        Assert.Equal(2, commands.Sql.Count);
+        commands.Sql.Clear();
+        var last = await repository.ListAsync(owner, 2, 2, default);
+        Assert.Single(last.Items);
+        Assert.Equal(3, last.TotalCount);
+        Assert.DoesNotContain("count(", commands.AssertSingleProjection());
+        Assert.Equal(3, (await repository.ListAsync(owner, 3, 2, default)).TotalCount);
+        commands.Sql.Clear();
+        Assert.Equal(0, (await repository.ListAsync(Guid.NewGuid(), 1, 2, default)).TotalCount);
+        Assert.DoesNotContain("count(", commands.AssertSingleProjection());
+
+        async Task<PagedResult<VaultHistoryEntry>?> History(Guid user, int page)
+        {
+            var result = await repository.FindHistoryAsync(user, account, page, 1, false, CredentialKind.Password, default);
+            Assert.DoesNotContain("payload", commands.AssertSingleProjection());
+            return result;
+        }
+
+        var all = await repository.FindHistoryAsync(owner, account, 1, 20, false, null, default);
+        Assert.DoesNotContain("payload", commands.AssertSingleProjection());
+        Assert.Equal(3, all!.TotalCount);
+        Assert.Equal(2, all.Items.Count(item => item.IsCurrent));
+        Assert.Equal(all.Items.OrderByDescending(item => item.Revision).ThenByDescending(item => item.Id), all.Items);
+
+        var removed = Assert.Single((await History(owner, 1))!.Items);
+        Assert.True(removed.IsCurrent);
+        Assert.Equal(CredentialChange.Removed, removed.Change);
+        var previous = Assert.Single((await History(owner, 2))!.Items);
+        Assert.Equal(original, previous.Id);
+        Assert.False(previous.IsCurrent);
+        var past = await History(owner, 3);
+        Assert.Empty(past!.Items);
+        Assert.Equal(2, past.TotalCount);
+        Assert.Null(await History(Guid.NewGuid(), 1));
+
+        var credential = await repository.FindVersionAsync(owner, account, original, default);
+        Assert.Equal(new byte[] { 1 }, credential!.Version!.Payload);
+        Assert.DoesNotContain("ssh_public_key_payload", commands.AssertSingleProjection());
+        Assert.Null((await repository.FindLatestTotpAsync(owner, account, default))!.Version);
+        Assert.DoesNotContain("ssh_public_key_payload", commands.AssertSingleProjection());
+    }
+
+    private static async Task<(Guid Owner, Guid Account, Guid Original)> SeedVaultAsync(AccountsLensDbContext db)
+    {
+        var owner = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        db.Add(new UserEntity { Id = owner, Email = "pages@example.test", CreatedAt = now, UpdatedAt = now });
+        var account = Guid.NewGuid();
+        foreach (var id in new[] { account, Guid.NewGuid(), Guid.NewGuid() })
+        {
+            db.Add(new VaultAccount
+            {
+                Id = id, OwnerId = owner, DisplayName = "Test", Provider = "test", MaskedLoginName = "***",
+                Revision = 2, CreatedAt = now, UpdatedAt = now
+            });
+        }
+        var original = Guid.NewGuid();
+        db.Add(new VaultCredentialVersion
+        {
+            Id = original, AccountId = account, Kind = CredentialKind.Password, Revision = 1,
+            Change = CredentialChange.Added, Payload = [1], ChangedAt = now, ChangedByUserId = owner
+        });
+        db.Add(new VaultCredentialVersion
+        {
+            Id = Guid.NewGuid(), AccountId = account, Kind = CredentialKind.Password, Revision = 2,
+            Change = CredentialChange.Removed, ChangedAt = now, ChangedByUserId = owner
+        });
+        db.Add(new VaultCredentialVersion
+        {
+            Id = Guid.NewGuid(), AccountId = account, Kind = CredentialKind.LoginName, Revision = 1,
+            Change = CredentialChange.Added, Payload = [2], ChangedAt = now, ChangedByUserId = owner
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        return (owner, account, original);
     }
 
     private sealed record CurrentUser(Guid? UserId) : ICurrentUser

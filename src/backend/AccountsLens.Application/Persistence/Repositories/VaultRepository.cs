@@ -23,10 +23,14 @@ internal sealed class VaultRepository(AccountsLensDbContext database)
         CancellationToken cancellationToken)
     {
         var accounts = Accounts.AsNoTracking().Where(account => account.OwnerId == ownerId);
-        var total = await accounts.CountAsync(cancellationToken);
+        var offset = (page - 1) * pageSize;
         var summaries = await accounts.OrderByDescending(account => account.UpdatedAt)
-            .ThenByDescending(account => account.Id).Skip((page - 1) * pageSize).Take(pageSize)
+            .ThenByDescending(account => account.Id).Skip(offset).Take(pageSize)
             .Select(Summary).ToListAsync(cancellationToken);
+        // A short nonempty page gives the exact total. An empty later page may be past the end.
+        var total = summaries.Count < pageSize && (offset == 0 || summaries.Count > 0)
+            ? offset + summaries.Count
+            : await accounts.CountAsync(cancellationToken);
         return new PagedResult<VaultAccountSummary>(summaries, page, pageSize, total);
     }
 
@@ -47,32 +51,26 @@ internal sealed class VaultRepository(AccountsLensDbContext database)
         if (currentOnly)
             return await FindCurrentAsync(ownerId, accountId, page, pageSize, kind, cancellationToken);
 
-        var history = Versions.AsNoTracking().Where(version => version.AccountId == accountId)
-            .Select(version => new
-            {
-                Version = version,
-                IsCurrent = !Versions.Any(newer => newer.AccountId == version.AccountId &&
-                    newer.Kind == version.Kind && newer.Revision > version.Revision)
-            });
+        var history = Versions.Where(version => version.AccountId == accountId);
         if (kind.HasValue)
-        {
-            history = history.Where(item => item.Version.Kind == kind.Value);
-        }
+            history = history.Where(version => version.Kind == kind.Value);
 
-        var total = await OwnedAccount(ownerId, accountId)
-            .Select(account => (int?)history.Count(item => item.Version.AccountId == account.Id))
-            .SingleOrDefaultAsync(cancellationToken);
-        if (total is null)
+        // Page before checking for newer versions. The owner row preserves empty and out-of-range pages.
+        var versions = history.OrderByDescending(version => version.Revision).ThenByDescending(version => version.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize);
+        var result = await OwnedAccount(ownerId, accountId).Select(account => new
         {
-            return null;
-        }
-
-        var entries = await history.OrderByDescending(item => item.Version.Revision)
-            .ThenByDescending(item => item.Version.Id).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(item => new VaultHistoryEntry(item.Version.Id, item.Version.Kind, item.Version.Change,
-                item.Version.Revision, item.Version.ChangedAt, item.Version.ChangedByUserId, item.IsCurrent))
-            .ToListAsync(cancellationToken);
-        return new PagedResult<VaultHistoryEntry>(entries, page, pageSize, total.Value);
+            Total = history.Count(),
+            Items = versions.Where(version => version.AccountId == account.Id)
+                .OrderByDescending(version => version.Revision).ThenByDescending(version => version.Id)
+                .Select(version => new VaultHistoryEntry(version.Id, version.Kind, version.Change,
+                    version.Revision, version.ChangedAt, version.ChangedByUserId,
+                    version.Revision == Versions
+                        .Where(other => other.AccountId == accountId && other.Kind == version.Kind)
+                        .OrderByDescending(other => other.Revision).Select(other => other.Revision).FirstOrDefault()))
+                .ToList()
+        }).SingleOrDefaultAsync(cancellationToken);
+        return result is null ? null : new PagedResult<VaultHistoryEntry>(result.Items, page, pageSize, result.Total);
     }
 
     private async Task<PagedResult<VaultHistoryEntry>?> FindCurrentAsync(Guid ownerId, Guid accountId,
@@ -174,11 +172,14 @@ internal sealed class VaultRepository(AccountsLensDbContext database)
         var query = from account in OwnedAccount(ownerId, accountId)
                     join version in matching on account.Id equals version.AccountId into matches
                     from version in matches.DefaultIfEmpty()
-                    select new CredentialLookup(version);
+                    select new CredentialLookup(version == null ? null :
+                        new CredentialPayload(version.Id, version.Kind, version.Revision, version.Payload));
         return query.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
     }
 
-    public sealed record CredentialLookup(VaultCredentialVersion? Version);
+    public sealed record CredentialLookup(CredentialPayload? Version);
+
+    public sealed record CredentialPayload(Guid Id, CredentialKind Kind, long Revision, byte[]? Payload);
 
     public sealed record SshPublicKeyLookup(long Revision, byte[] Payload);
 
