@@ -21,13 +21,14 @@ export POSTGRES_DB=accounts-lens POSTGRES_USER=postgres
 export POSTGRES_PORT=0 REDIS_PORT=0
 POSTGRES_PASSWORD="$(openssl rand -hex 16)"
 REDIS_PASSWORD="$(openssl rand -hex 16)"
-export POSTGRES_PASSWORD REDIS_PASSWORD
+Transport__WrappingKey="$(openssl rand -base64 32)"
+export POSTGRES_PASSWORD REDIS_PASSWORD Transport__WrappingKey
 export ConnectionStrings__Postgres="Host=postgres;Database=$POSTGRES_DB;Username=$POSTGRES_USER;Password=$POSTGRES_PASSWORD"
 export ConnectionStrings__Redis="redis:6379,password=$REDIS_PASSWORD"
 
 "${compose[@]}" up -d --wait --wait-timeout 90 postgres redis
 docker run -d --name "$app" --network "${project}_default" -p 127.0.0.1::8080 \
-  -e ConnectionStrings__Postgres -e ConnectionStrings__Redis "$image" >/dev/null
+  -e Transport__WrappingKey -e ConnectionStrings__Postgres -e ConnectionStrings__Redis "$image" >/dev/null
 
 url="http://$(docker port "$app" 8080/tcp)"
 http=(curl --noproxy '*' --silent --show-error --max-time 5)

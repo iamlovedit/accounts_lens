@@ -2,6 +2,7 @@ export type ErrorKind = 'business' | 'http' | 'network' | 'timeout' | 'protocol'
 export type RequestAuth = 'required' | 'public'
 
 export interface ErrorInfo {
+  unverified?: boolean
   status?: number
   // Keep unknown server codes when the client and API versions differ.
   code?: string
@@ -13,16 +14,22 @@ export interface ErrorInfo {
 
 export class AppError extends Error {
   readonly kind: ErrorKind
+  readonly unverified: boolean
   readonly status?: number
   readonly code?: string
   readonly traceId?: string
   readonly details?: unknown
   readonly auth: RequestAuth
 
+  get confirmedUnauthorized() {
+    return this.status === 401 && !this.unverified
+  }
+
   constructor(kind: ErrorKind, message: string, info: ErrorInfo = {}) {
     super(message, { cause: info.cause })
     this.name = 'AppError'
     this.kind = kind
+    this.unverified = info.unverified ?? false
     this.status = info.status
     this.code = info.code
     this.traceId = info.traceId

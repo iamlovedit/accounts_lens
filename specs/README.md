@@ -14,6 +14,7 @@
 | 涉及内容 | 专题 |
 | --- | --- |
 | HTTP 路由、版本、校验、响应、错误码、序列化、认证、限流、幂等 | [API 设计](backend/api-design.md) |
+| 业务请求与响应加密、密钥协商、防重放 | [传输加密](backend/transport.md) |
 | 多步写入、提交、回滚、隔离级别、重试 | [数据库事务](backend/transactions.md) |
 | PostgreSQL、Redis、配置、凭据、启动、迁移、健康检查、可信代理、部署 | [基础设施](backend/infrastructure.md) |
 | 日志、审计、安全事件、敏感数据 | [日志与脱敏](backend/logging-security.md) |

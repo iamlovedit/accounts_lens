@@ -9,6 +9,8 @@ namespace AccountsLens.Application.Tests;
 public class RateLimitingConfigurationTests
 {
     [Theory]
+    [InlineData("TransportPermitLimit", "0")]
+    [InlineData("TransportPermitLimit", "100001")]
     [InlineData("LoginPermitLimit", "0")]
     [InlineData("LoginPermitLimit", "1001")]
     [InlineData("LoginWindowSeconds", "0")]
@@ -36,6 +38,7 @@ public class RateLimitingConfigurationTests
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<RateLimitOptions>>().Value;
 
+        Assert.Equal(300, options.TransportPermitLimit);
         Assert.Equal(5, options.LoginPermitLimit);
         Assert.Equal(60, options.LoginWindowSeconds);
     }

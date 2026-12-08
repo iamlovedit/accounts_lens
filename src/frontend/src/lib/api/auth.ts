@@ -1,3 +1,4 @@
+import { clearTransport } from './transport'
 import { apiRequest } from '@/lib/api/request'
 import { AppError } from '@/lib/api/app-error'
 import type { LoginMethod, UserRole } from '@/generated/enums.generated'
@@ -66,7 +67,7 @@ export async function restore(signal: AbortSignal) {
   try {
     return await apiRequest<User>('/api/v1/auth/me', { signal, auth: 'public', cache: 'no-store' })
   } catch (error) {
-    if (error instanceof AppError && error.status === 401) return null
+    if (error instanceof AppError && error.confirmedUnauthorized) return null
     throw error
   }
 }
@@ -134,5 +135,7 @@ export function disableLoginTotp(currentPassword: string, code: string, signal: 
 }
 
 export function logout() {
-  return apiRequest('/api/v1/auth/logout', { method: 'POST', response: 'void' })
+  return apiRequest('/api/v1/auth/logout', { method: 'POST', response: 'void' }).finally(
+    clearTransport,
+  )
 }

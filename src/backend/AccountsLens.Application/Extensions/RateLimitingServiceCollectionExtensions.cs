@@ -19,10 +19,23 @@ public static class RateLimitingServiceCollectionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        // Separate from endpoint policies so rejected requests never read a body or touch Redis.
+        services.AddSingleton<PartitionedRateLimiter<string>>(provider =>
+        {
+            var limit = provider.GetRequiredService<IOptions<RateLimitOptions>>().Value.TransportPermitLimit;
+            return PartitionedRateLimiter.Create<string, string>(ip =>
+                RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = limit,
+                    QueueLimit = 0,
+                    Window = TimeSpan.FromMinutes(1)
+                }));
+        });
+
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            foreach (var policy in new[] { LoginPolicyName, LoginTotpPolicyName, "passkey-options", "passkey-finish" })
+            foreach (var policy in new[] { LoginPolicyName, LoginTotpPolicyName, "passkey-options", "passkey-finish", "transport" })
                 options.AddPolicy(policy, context =>
                 {
                     var settings = context.RequestServices.GetRequiredService<IOptions<RateLimitOptions>>().Value;
@@ -31,7 +44,7 @@ public static class RateLimitingServiceCollectionExtensions
                         new FixedWindowRateLimiterOptions
                         {
                             AutoReplenishment = true,
-                            PermitLimit = settings.LoginPermitLimit * (policy == "passkey-options" ? 4 : 1),
+                            PermitLimit = settings.LoginPermitLimit * (policy is "passkey-options" or "transport" ? 4 : 1),
                             QueueLimit = 0,
                             Window = TimeSpan.FromSeconds(settings.LoginWindowSeconds)
                         });

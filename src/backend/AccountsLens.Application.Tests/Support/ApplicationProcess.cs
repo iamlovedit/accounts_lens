@@ -9,11 +9,13 @@ namespace AccountsLens.Application.Tests.Support;
 
 public sealed class ApplicationProcess : IAsyncDisposable
 {
+    private static readonly string WrappingKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
     private readonly Process _process;
     private readonly ConcurrentQueue<string> _output = new();
     private readonly TaskCompletionSource _listening = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public HttpClient Client { get; }
+    public HttpClient RawClient { get; }
     public bool HasStartedListening => _listening.Task.IsCompletedSuccessfully;
     public string Output => string.Join(Environment.NewLine, _output);
 
@@ -40,7 +42,12 @@ public sealed class ApplicationProcess : IAsyncDisposable
         var port = ((IPEndPoint)portReservation.LocalEndpoint).Port;
         portReservation.Stop();
         var address = $"http://127.0.0.1:{port}";
-        Client = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(10) };
+        RawClient = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(10) };
+        RawClient.DefaultRequestHeaders.Add("Origin", address);
+        Client = new HttpClient(new EncryptedHandler(RawClient))
+        {
+            BaseAddress = RawClient.BaseAddress, Timeout = RawClient.Timeout
+        };
 
         var startInfo = new ProcessStartInfo("dotnet")
         {
@@ -53,6 +60,7 @@ public sealed class ApplicationProcess : IAsyncDisposable
         startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = environment;
         startInfo.Environment["DOTNET_ENVIRONMENT"] = environment;
         startInfo.Environment["ASPNETCORE_URLS"] = address;
+        startInfo.Environment["Transport__WrappingKey"] = WrappingKey;
         startInfo.Environment["ConnectionStrings__Postgres"] = connectionString;
         startInfo.Environment["ConnectionStrings__Redis"] =
             Environment.GetEnvironmentVariable("ACCOUNTS_LENS_TEST_REDIS") ?? "localhost:6379";
@@ -103,6 +111,7 @@ public sealed class ApplicationProcess : IAsyncDisposable
         }
 
         Client.Dispose();
+        RawClient.Dispose();
         _process.Dispose();
     }
 

@@ -14,6 +14,7 @@ User Secrets separately, using the same passwords and ports as Compose.
    ```powershell
    dotnet user-secrets set "ConnectionStrings:Postgres" "Host=localhost;Port=5432;Database=accounts-lens;Username=postgres;Password=<postgres-password>"
    dotnet user-secrets set "ConnectionStrings:Redis" "localhost:6379,password=<redis-password>"
+   dotnet user-secrets set "Transport:WrappingKey" "$(openssl rand -base64 32)"
    dotnet user-secrets set "DevelopmentSeed:AdminEmail" "admin@example.com"
    dotnet user-secrets set "DevelopmentSeed:AdminPassword" "<local-password>"
    ```
@@ -27,6 +28,10 @@ Origin and the session cookie remains HttpOnly, Secure, and SameSite protected.
 Keep the Vite server on port 5173 (configured with `strictPort`) so this Origin
 remains correct. Replace the example strings in `appsettings.Development.example.json`
 when using it as a User Secrets reference; that file is not loaded automatically.
+
+## Transport encryption
+
+Set `Transport__WrappingKey` before upgrading. Generate a separate random 32-byte Base64 key and inject the same value on every replica. Startup rejects missing or invalid keys and reuse of the vault key. Rotate all replicas together. Old transport records become unusable and clients renegotiate. Protect historical AOF files and backups that may still contain unwrapped keys. See the [protocol](../specs/backend/transport.md) for proxy requirements, lifetime and IP limits.
 
 ## Deployment
 

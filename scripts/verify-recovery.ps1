@@ -42,6 +42,7 @@ try {
     $start.Environment['ASPNETCORE_ENVIRONMENT'] = 'Production'
     $start.Environment['DOTNET_ENVIRONMENT'] = 'Production'
     $start.Environment['ConnectionStrings__Postgres'] = "Host=127.0.0.1;Port=$port;Database=postgres;Username=postgres;Password=$env:POSTGRES_PASSWORD"
+    $start.Environment['Transport__WrappingKey'] = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     $start.Environment['ConnectionStrings__Redis'] = docker port $redis 6379/tcp
     $start.Environment['HealthChecks__TimeoutSeconds'] = '1'
     $start.Environment['Database__ConnectionTimeoutSeconds'] = '2'

@@ -25,7 +25,7 @@ public static class AuthEndpoints
             .AllowAnonymous()
             .WithRequestValidation<LoginRequest>()
             .RequireRateLimiting(RateLimitingServiceCollectionExtensions.LoginPolicyName);
-        group.MapPost("/logout", LogoutAsync).RequireAuthorization()
+        group.MapPost("/logout", LogoutAsync).RequireAuthorization().WithMetadata(new EndTransport())
             .WithMetadata(new IdempotencyMiddleware.Bypass());
         group.MapGet("/me", MeAsync).RequireAuthorization();
         group.MapGet("/profile", ProfileAsync).RequireAuthorization().WithMetadata(new SensitiveResponse());

@@ -1,3 +1,4 @@
+import { encryptedFetch } from './transport'
 import { AppError, responseError } from '@/lib/api/app-error'
 import type { RequestAuth } from '@/lib/api/app-error'
 
@@ -97,13 +98,17 @@ async function request(path: string, options: Options = {}): Promise<unknown> {
   let response: Response | undefined
 
   try {
-    response = await fetch(path, {
-      ...init,
-      body,
-      headers,
-      credentials: 'include',
-      signal: controller.signal,
-    })
+    response = await encryptedFetch(
+      path,
+      {
+        ...init,
+        body,
+        headers,
+        credentials: 'include',
+        signal: controller.signal,
+      },
+      auth,
+    )
 
     // Read inside the timeout/cancellation scope: receiving headers isn't completion.
     const text = response.status === 204 ? undefined : await response.text()

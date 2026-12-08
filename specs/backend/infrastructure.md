@@ -1,5 +1,7 @@
 # 后端基础设施
 
+Redis 同时保存[传输加密](transport.md)的加密短期密钥和防重放记录。启动前配置独立的 Transport:WrappingKey，各实例一致。
+
 ## 配置与凭据
 
 - 配置类放在 `Options/`，命名空间为 `AccountsLens.Application.Options`。

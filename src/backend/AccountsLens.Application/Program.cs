@@ -34,11 +34,16 @@ try
     services.AddApplicationIdempotency(configuration);
     services.AddVault(configuration);
     services.AddPasskeys(configuration);
+    services.AddSingleton<TransportKeyProtector>();
+    services.AddSingleton<TransportKeyStore>();
     await using var app = builder.Build();
+    _ = app.Services.GetRequiredService<TransportKeyProtector>();
     app.UseApplicationForwardedHeaders();
     app.UseSerilogRequestLogging();
-    app.UseMiddleware<ApiExceptionMiddleware>();
     app.UseRouting();
+    app.UseMiddleware<TransportRateLimitMiddleware>();
+    app.UseMiddleware<TransportMiddleware>();
+    app.UseMiddleware<ApiExceptionMiddleware>();
     app.UseSensitiveResponseCachePolicy();
     app.UseMiddleware<OriginValidationMiddleware>();
     app.UseRateLimiter();
@@ -49,6 +54,7 @@ try
 
     var api = app.MapGroup("/api");
     var v1 = api.MapApiVersion(1);
+    v1.MapTransportKeys();
     v1.MapAuthEndpoints();
     v1.MapPasskeys();
     v1.MapVaultEndpoints();

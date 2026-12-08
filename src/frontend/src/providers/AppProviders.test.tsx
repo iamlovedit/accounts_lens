@@ -9,6 +9,12 @@ import { apiQuery, apiRequest } from '@/lib/api/request'
 import { QueryError } from '@/components/QueryError'
 import { AppProviders } from '@/providers/AppProviders'
 
+// Exercise the business contract above the separately tested encrypted wire format.
+vi.mock('@/lib/api/transport', () => ({
+  encryptedFetch: (path: string, init: RequestInit) => fetch(path, init),
+  clearTransport: vi.fn(),
+}))
+
 afterEach(cleanup)
 
 function SaveButton({ local = false }: { local?: boolean }) {

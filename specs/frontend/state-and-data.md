@@ -1,5 +1,7 @@
 # 状态与数据
 
+统一请求层按[传输加密](../backend/transport.md)处理协商和双向认证加密，以下规则适用于解密后的业务数据。
+
 | 状态 | 归属 |
 | --- | --- |
 | API 数据、分页、缓存、刷新与乐观更新 | TanStack Query v5，避免将大量服务端数据复制到组件状态 |
@@ -8,7 +10,7 @@
 
 ## 请求与响应
 
-- 原生 Fetch 层只负责请求、[API 响应](../backend/api-design.md#统一响应)解包与错误标准化，不显示 UI、不自行重试。
+- 原生 Fetch 层负责请求、[API 响应](../backend/api-design.md#统一响应)解包与错误标准化，不显示 UI。仅允许传输协议规定的 GET 重新协商和身份复核。
 - `apiRequest<T>` 请求同源 `/api/` 路径，固定携带 Cookie；检查 HTTP 状态和 `succeed`，成功仅返回 `data`。默认要求数据，204 或缺少 `data` 属于协议错误。显式指定 `response: "optional"` 允许缺失并返回 `undefined`，`"void"` 校验成功后忽略数据。
 - 统一 `AppError` 分类为 `business`、`http`、`network`、`timeout`、`protocol`，保留可用的 `status`、`code`、`traceId`、`details` 和请求认证上下文；已知错误码使用生成常量判断。未知错误码原样保留，不按文案分支。
 - HTTP 408、429 即使带业务失败包也归为 `http`，保留可用的业务错误字段。合法业务失败即使错误码未知，也展示后端公开文案。5xx、网关 HTML、格式异常和未知异常使用前端友好文案，不直接展示原始响应正文或异常堆栈。
@@ -19,7 +21,7 @@
 - 默认通过 `QueryCache.onError` 和 `MutationCache.onError` 显示一次全局 Ant Design 提示。类型化 `meta.errorPresentation` 支持 `global`（默认）、`local`（页面展示）和 `silent`（无提示）；局部 `onError` 不会自动抑制全局通知。
 - Query 仅对网络异常、超时和 HTTP 408/502/503/504 最多重试两次，耗尽后才提示；业务错误、普通 4xx、500、429、协议错误和未知编程错误不自动重试。Mutation 默认不自动重试。
 - 首次查询失败可由页面用 `QueryError` 展示错误与重试按钮；后台刷新失败保留已有数据，由页面选择局部提示或全局通知。
-- 受保护请求（`auth: 'required'`，默认）返回 401 时，取消现有 Query 并清空 Query/Mutation 缓存、统一提示并调用可注入的 `onSessionExpired`，优先于局部/静默提示配置。公开请求显式使用 `auth: 'public'`；公开登录失败、403 和网络错误不触发会话失效。
+- 受保护请求（`auth: 'required'`，默认）确认 401 时，取消现有 Query 并清空 Query/Mutation 缓存、统一提示并调用可注入的 `onSessionExpired`，优先于局部/静默提示配置。公开请求显式使用 `auth: 'public'`；公开登录失败、403 和网络错误不触发会话失效。
 - 已移出缓存的旧请求不能重复触发失效或清除新会话缓存。身份清理和跳转由[认证模块](auth.md)接入。
 
 ## 验收

@@ -4,6 +4,12 @@ import { AppError, getErrorMessage } from '@/lib/api/app-error'
 import { createQueryClient } from '@/lib/query/client'
 import { apiQuery, apiRequest } from '@/lib/api/request'
 
+// Exercise the business contract above the separately tested encrypted wire format.
+vi.mock('@/lib/api/transport', () => ({
+  encryptedFetch: (path: string, init: RequestInit) => fetch(path, init),
+  clearTransport: vi.fn(),
+}))
+
 function respond(body: unknown, status = 200) {
   vi.stubGlobal(
     'fetch',

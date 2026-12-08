@@ -6,6 +6,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mockLayout } from '@/features/browser-test'
 import { routes } from '@/router'
 
+// Exercise the business contract above the separately tested encrypted wire format.
+vi.mock('@/lib/api/transport', () => ({
+  encryptedFetch: (path: string, init: RequestInit) => fetch(path, init),
+  clearTransport: vi.fn(),
+}))
+
 const user = {
   id: 'owner',
   displayName: '测试用户',

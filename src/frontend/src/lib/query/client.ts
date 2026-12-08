@@ -25,7 +25,7 @@ export function createQueryClient(handlers: QueryErrorHandlers): QueryClient {
   const handleError = (error: unknown, meta?: ErrorMeta) => {
     if (isAbortError(error) || isCancelledError(error)) return
 
-    if (error instanceof AppError && error.status === 401 && error.auth === 'required') {
+    if (error instanceof AppError && error.confirmedUnauthorized && error.auth === 'required') {
       // A mounted observer may rebuild its query after clear(). Bound the expiration
       // episode even when the authentication callback cannot immediately unmount it.
       if (expiredSessions.has(client)) return
