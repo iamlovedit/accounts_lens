@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import { Form, Input, type InputProps } from 'antd'
+import { Icon } from '@/components/Brand'
 import {
   manualSetup,
   parseSetup,
@@ -14,9 +15,11 @@ type Props = Omit<InputProps, 'value' | 'onChange'> & {
   report: (message: string) => void
 }
 
+type HintState = { kind: 'ok' | 'busy'; text: string } | null
+
 function SetupInput({ value, onChange, report, ...props }: Props) {
   const sequence = useRef(0)
-  const [hint, setHint] = useState('')
+  const [hint, setHint] = useState<HintState>(null)
   useEffect(
     () => () => {
       sequence.current++
@@ -35,19 +38,19 @@ function SetupInput({ value, onChange, report, ...props }: Props) {
       sequence.current++
       const setup = parseSetup(text)
       report(setup ? '' : '无法识别此链接，请粘贴有效的 TOTP 设置链接或输入设置密钥')
-      setHint(setup ? '已识别设置链接' : '')
+      setHint(setup ? { kind: 'ok', text: '已识别设置链接' } : null)
       onChange?.(setup ?? undefined)
       return
     }
     event.preventDefault()
     const current = ++sequence.current
-    setHint('正在识别二维码…')
+    setHint({ kind: 'busy', text: '正在识别二维码…' })
     report('请等待二维码识别完成')
     onChange?.(undefined)
     const setup = await readSetup(image).catch(() => null)
     if (sequence.current !== current) return
     report(setup ? '' : '未识别到支持的验证器二维码，请重新粘贴或输入设置密钥')
-    setHint(setup ? '已识别二维码' : '')
+    setHint(setup ? { kind: 'ok', text: '已识别二维码' } : null)
     onChange?.(setup ?? undefined)
   }
 
@@ -62,11 +65,14 @@ function SetupInput({ value, onChange, report, ...props }: Props) {
         onChange={(event) => {
           sequence.current++
           report('')
-          setHint('')
+          setHint(null)
           onChange?.(manualSetup(event.target.value))
         }}
       />
-      <span role="status">{hint}</span>
+      <span role="status" className={hint ? `totp-setup-hint ${hint.kind}` : undefined}>
+        {hint?.kind === 'ok' && <Icon name="check" />}
+        {hint?.text ?? ''}
+      </span>
     </>
   )
 }

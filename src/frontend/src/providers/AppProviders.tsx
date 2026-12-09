@@ -1,11 +1,17 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { App as AntdApp, ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { createQueryClient } from '@/lib/query/client'
 import type { QueryErrorHandlers } from '@/lib/query/client'
-import { createTheme, type ColorScheme } from '@/theme'
+import {
+  applyThemeToDocument,
+  resolveColorScheme,
+  THEME_STORAGE_KEY,
+  useThemeStore,
+} from '@/stores/theme'
+import { createTheme } from '@/theme'
 
 interface AppProvidersProps {
   children: ReactNode
@@ -44,13 +50,29 @@ function subscribeToScheme(notify: () => void) {
   return () => media?.removeEventListener?.('change', notify)
 }
 
-function currentScheme(): ColorScheme {
-  return window.matchMedia?.(DARK_QUERY)?.matches ? 'dark' : 'light'
+function isSystemDark(): boolean {
+  return window.matchMedia?.(DARK_QUERY)?.matches ?? false
 }
 
-/** Ant Design locale and tokens. The scheme follows the system, as App.css does. */
+/** Ant Design locale and tokens. Supports system, light and dark modes via Zustand. */
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const scheme = useSyncExternalStore(subscribeToScheme, currentScheme)
+  const mode = useThemeStore((state) => state.mode)
+  const syncFromStorage = useThemeStore((state) => state.syncFromStorage)
+  const systemDark = useSyncExternalStore(subscribeToScheme, isSystemDark)
+  const scheme = resolveColorScheme(mode, systemDark)
+
+  useLayoutEffect(() => {
+    applyThemeToDocument(mode, scheme)
+  }, [mode, scheme])
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === THEME_STORAGE_KEY) syncFromStorage()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [syncFromStorage])
+
   return (
     <ConfigProvider locale={zhCN} button={{ autoInsertSpace: false }} theme={themes[scheme]}>
       {children}

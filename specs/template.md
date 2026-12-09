@@ -1,5 +1,7 @@
 # 通用项目模板
 
+容器首次部署和已有外部配置的兼容规则见[首次部署](features/setup.md)。
+
 ## 范围
 
 Accounts Lens 使用 `AccountsLens` 命名空间和 `accounts-lens` 存储标识。以下描述上游模板基线，项目另有[凭据库](features/vault.md)及其迁移。

@@ -4,6 +4,9 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mockLayout } from '@/features/browser-test'
 import { routes } from '@/router'
+import { usePreferencesStore } from '@/stores/preferences'
+import { useThemeStore } from '@/stores/theme'
+import { useVaultUnlockStore } from '@/stores/vaultUnlock'
 
 // Exercise the business contract above the separately tested encrypted wire format.
 vi.mock('@/lib/api/transport', () => ({
@@ -43,6 +46,11 @@ function renderApp(path = '/') {
 beforeEach(mockLayout)
 afterEach(() => {
   cleanup()
+  localStorage.clear()
+  delete document.documentElement.dataset.theme
+  usePreferencesStore.getState().syncFromStorage()
+  useThemeStore.getState().syncFromStorage()
+  useVaultUnlockStore.getState().clearUnlock()
   vi.unstubAllGlobals()
 })
 
@@ -219,7 +227,7 @@ it('reuses the creation key after a failed save, closes the drawer and reloads t
   await screen.findByText('还没有账号')
   click('添加账号')
   const drawer = await screen.findByRole('dialog')
-  fill('账号类型', 'google')
+  fill('所属平台', 'google')
   fill('显示名称', item.displayName)
   fill('登录名', 'sample@example.test')
   fill('备注（选填）', '个人账号\n用于通知')
@@ -594,7 +602,7 @@ it('unlocks a saved TOTP in account details, copies leading zeroes and refreshes
   await screen.findByLabelText('本站登录密码')
   fill('本站登录密码', 'site-password')
   click('验证并生成')
-  await screen.findByText('001234')
+  await screen.findByLabelText('001234')
   expect(
     screen.getByRole('progressbar', { name: '验证码剩余时间' }).getAttribute('aria-valuetext'),
   ).toMatch(/剩余 [12] 秒/)
@@ -602,14 +610,14 @@ it('unlocks a saved TOTP in account details, copies leading zeroes and refreshes
   expect(writeText).toHaveBeenCalledWith('001234')
   await screen.findByRole('button', { name: '已复制验证码' })
 
-  await screen.findByText('00234567', {}, { timeout: 4000 })
-  expect(screen.queryByText('001234')).toBeNull()
+  await screen.findByLabelText('00234567', {}, { timeout: 4000 })
+  expect(screen.queryByLabelText('001234')).toBeNull()
   expect(screen.getByRole('button', { name: '复制验证码' })).toBeTruthy()
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('50')
   expect(requests).toBe(3)
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
   fireEvent(document, new Event('visibilitychange'))
-  expect(screen.queryByText('00234567')).toBeNull()
+  expect(screen.queryByLabelText('00234567')).toBeNull()
 })
 
 it('offers TOTP only for configured accounts and dismisses it when the session expires', async () => {
@@ -836,7 +844,7 @@ it('resumes the pending TOTP request after a separate passkey unlock', async () 
   fireEvent.click(await screen.findByText(item.displayName))
   fireEvent.click(await screen.findByRole('button', { name: '查看验证码' }))
   fireEvent.click(await screen.findByRole('button', { name: '使用通行密钥解锁' }))
-  await screen.findByText('001234')
+  await screen.findByLabelText('001234')
   expect(get).toHaveBeenCalledTimes(1)
 })
 
@@ -853,7 +861,7 @@ it('accepts a grouped setup key after a failed image paste and submits standard 
   renderApp()
   await screen.findByText('还没有账号')
   click('添加账号')
-  fill('账号类型', 'google')
+  fill('所属平台', 'google')
   fill('显示名称', item.displayName)
   fill('登录名', 'sample@example.test')
   fireEvent.click(screen.getByRole('switch', { name: '配置双重验证' }))
@@ -1159,4 +1167,187 @@ it('groups versions by local date, keeps the TOTP seed in the menu and protects 
   await screen.findByText('暂无匹配的版本')
   click('查看全部')
   await screen.findByText('共 2 条记录')
+})
+
+it('copies revealed TOTP setup secrets and shows a live countdown', async () => {
+  const account = { ...item, hasTotp: true, createdAt: item.updatedAt }
+  const latest = {
+    id: 'totp-v1',
+    revision: 1,
+    kind: 'totp',
+    change: 'added',
+    isCurrent: true,
+    changedAt: item.updatedAt,
+  }
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (path.endsWith('/me')) return ok(user)
+    if (path.endsWith('/one')) return ok(account)
+    if (path.includes('/history')) return ok({ items: [latest], totalCount: 1, pageSize: 8 })
+    if (path.endsWith('/totp-v1/reveal'))
+      return ok({
+        kind: 'totp',
+        totp: {
+          secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+          algorithm: 'sha1',
+          digits: 6,
+          periodSeconds: 30,
+        },
+      })
+    return list([account])
+  })
+  renderApp()
+  fireEvent.click(await screen.findByText(account.displayName))
+  fireEvent.click(await screen.findByRole('button', { name: '双重验证 更多操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '查看设置密钥' }))
+  await screen.findByText('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP')
+  expect(screen.getByText(/还剩 \d+ 秒自动隐藏/)).toBeTruthy()
+  click('复制设置密钥')
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'))
+})
+
+it('quick-copies SSH public keys without unlock and private keys after unlock', async () => {
+  const sshAccount = {
+    ...item,
+    id: 'ssh-1',
+    kind: 'sshKey',
+    provider: undefined,
+    displayName: '生产服务器',
+    maskedLoginName: undefined,
+    sshFingerprint: 'SHA256:abc123',
+    createdAt: item.updatedAt,
+  }
+  const version = {
+    id: 'ssh-v1',
+    revision: 1,
+    kind: 'sshKeyPair',
+    change: 'added',
+    isCurrent: true,
+    changedAt: item.updatedAt,
+  }
+  let unlocked = false
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (path.endsWith('/me')) return ok(user)
+    if (path.endsWith('/ssh-1')) return ok(sshAccount)
+    if (path.includes('/history')) return ok({ items: [version], totalCount: 1, pageSize: 8 })
+    if (path.endsWith('/ssh-public-key'))
+      return ok({ kind: 'sshKeyPair', value: 'ssh-ed25519 AAAAC3Nza' })
+    if (path.endsWith('/unlock')) {
+      unlocked = true
+      return ok({ expiresAt: new Date(Date.now() + 300_000).toISOString() })
+    }
+    if (path.endsWith('/reveal'))
+      return unlocked
+        ? ok({ kind: 'sshKeyPair', value: '-----BEGIN OPENSSH PRIVATE KEY-----' })
+        : Response.json(
+            { succeed: false, code: 'VAULT_LOCKED', message: '请验证' },
+            { status: 403 },
+          )
+    return list([sshAccount])
+  })
+  renderApp('/accounts/ssh')
+  expect(await screen.findByText('1 个密钥')).toBeTruthy()
+  fireEvent.click(screen.getByText('生产服务器'))
+  fireEvent.click(await screen.findByRole('button', { name: '复制公钥' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('ssh-ed25519 AAAAC3Nza'))
+  await screen.findByRole('button', { name: '已复制公钥' })
+
+  fireEvent.click(screen.getByRole('button', { name: '复制私钥' }))
+  await screen.findByLabelText('本站登录密码')
+  fill('本站登录密码', 'site-pass')
+  click('验证并复制')
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('-----BEGIN OPENSSH PRIVATE KEY-----'))
+  await screen.findByRole('button', { name: '已复制私钥' })
+})
+
+it('searches notes and SSH keywords, opens TOTP from card pill, focuses search via /, and switches theme', async () => {
+  const sshAccount = {
+    ...item,
+    id: 'ssh-1',
+    kind: 'sshKey',
+    provider: undefined,
+    displayName: '工作笔记本',
+    maskedLoginName: undefined,
+    sshFingerprint: 'SHA256:xyz999',
+    note: '生产集群运维专用',
+  }
+  const webAccount = {
+    ...item,
+    id: 'web-1',
+    displayName: '主邮箱',
+    hasTotp: true,
+    note: '财务报销入口',
+  }
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (path.endsWith('/me')) return ok(user)
+    if (path.endsWith('/totp/code'))
+      return ok({
+        code: '654321',
+        periodSeconds: 30,
+        expiresAt: new Date(Date.now() + 25_000).toISOString(),
+      })
+    return list([webAccount, sshAccount])
+  })
+  renderApp()
+  await screen.findByText('主邮箱')
+
+  fireEvent.keyDown(window, { key: '/' })
+  expect(document.activeElement).toBe(screen.getByLabelText('搜索账号'))
+
+  fill('搜索账号', '报销')
+  expect(screen.getByText('主邮箱')).toBeTruthy()
+  expect(screen.queryByText('工作笔记本')).toBeNull()
+
+  fill('搜索账号', 'ssh')
+  expect(screen.getByText('工作笔记本')).toBeTruthy()
+  expect(screen.queryByText('主邮箱')).toBeNull()
+
+  fill('搜索账号', '不存在的内容')
+  await screen.findByText(/未找到与「不存在的内容」匹配的条目/)
+  click('清空搜索')
+  expect(screen.getByText('主邮箱')).toBeTruthy()
+
+  click('主邮箱 查看验证码')
+  await screen.findByLabelText('654321')
+  fireEvent.click(screen.getByRole('button', { name: /关闭|close/i }))
+
+  click('主题：跟随系统（点击切换）')
+  expect(document.documentElement.dataset.theme).toBe('light')
+  click('主题：浅色模式（点击切换）')
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  expect(localStorage.getItem('accounts-lens.theme')).toBe('dark')
+})
+
+it('accepts spaced login TOTP codes and generates strong passwords in the drawer', async () => {
+  const submittedCodes: string[] = []
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    if (path.endsWith('/me')) return denied()
+    if (path.endsWith('/login'))
+      return Response.json({ succeed: true, data: { challengeId: 'spaced-totp' } }, { status: 202 })
+    if (path.endsWith('/login/totp')) {
+      const body = JSON.parse(String(init?.body))
+      submittedCodes.push(body.code)
+      return ok(user)
+    }
+    return list([])
+  })
+  renderApp()
+  await screen.findByRole('heading', { name: '欢迎回来' })
+  fill('邮箱', user.email)
+  fill('密码', 'test')
+  click('登录')
+  await screen.findByRole('heading', { name: '两步验证' })
+  fill('动态验证码', ' 012 345 ')
+  click('验证并登录')
+  await screen.findByText('还没有账号')
+  expect(submittedCodes).toEqual(['012345'])
+
+  click('添加账号')
+  await screen.findByRole('dialog')
+  click('生成随机强密码')
+  const passwordInput = screen.getByLabelText<HTMLInputElement>('账号密码（选填）')
+  expect(passwordInput.value).toHaveLength(20)
 })

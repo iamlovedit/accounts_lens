@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Form, Input, Modal, Space } from 'antd'
+import { Alert, Button, Form, Input, Modal } from 'antd'
 import { useMutation } from '@tanstack/react-query'
 import { QueryError } from '@/components/QueryError'
 import { ErrorCode } from '@/generated/error-codes.generated'
@@ -90,7 +90,7 @@ export function DeleteAccountDialog({
         >
           {submit.error && <QueryError error={submit.error} />}
           {passkeysEnabled && (
-            <Form.Item>
+            <>
               <Button
                 block
                 danger
@@ -99,7 +99,8 @@ export function DeleteAccountDialog({
               >
                 使用通行密钥验证并删除
               </Button>
-            </Form.Item>
+              <div className="or-divider">或使用密码</div>
+            </>
           )}
           <Form.Item
             name="currentPassword"
@@ -108,7 +109,7 @@ export function DeleteAccountDialog({
           >
             <Input.Password autoComplete="current-password" autoFocus maxLength={4096} />
           </Form.Item>
-          <Space>
+          <div className="modal-footer-actions">
             <Button disabled={committing} onClick={cancel}>
               取消
             </Button>
@@ -120,7 +121,7 @@ export function DeleteAccountDialog({
             >
               验证并删除
             </Button>
-          </Space>
+          </div>
         </Form>
       )}
     </Modal>

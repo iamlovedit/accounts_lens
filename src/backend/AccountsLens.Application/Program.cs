@@ -1,3 +1,4 @@
+using AccountsLens.Application.Setup;
 using AccountsLens.Application.Api;
 using AccountsLens.Application.Auth;
 using AccountsLens.Application.Endpoints;
@@ -18,6 +19,8 @@ try
     startupLogger.Information("Starting {ApplicationName}", builder.Environment.ApplicationName);
     startupLogger.Information("Hosting environment: {EnvironmentName}", builder.Environment.EnvironmentName);
     startupLogger.Information("Content root path: {ContentRootPath}", builder.Environment.ContentRootPath);
+
+    if (!await SetupHost.Initialize(builder, args)) return;
 
     var services = builder.Services;
     var configuration = builder.Configuration;
@@ -61,6 +64,7 @@ try
 
     app.MapApplicationHealthChecks();
     app.MapApplicationApiDocumentation();
+    app.MapGet("/setup", () => Results.Redirect("/"));
     app.UseFrontend();
 
     await using var startedRegistration = app.Lifetime.ApplicationStarted.Register(() =>

@@ -5,6 +5,9 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mockLayout } from '@/features/browser-test'
 import { routes } from '@/router'
+import { usePreferencesStore } from '@/stores/preferences'
+import { useThemeStore } from '@/stores/theme'
+import { useVaultUnlockStore } from '@/stores/vaultUnlock'
 
 // Exercise the business contract above the separately tested encrypted wire format.
 vi.mock('@/lib/api/transport', () => ({
@@ -23,6 +26,11 @@ const ok = (data: unknown) => Response.json({ succeed: true, data })
 
 afterEach(() => {
   cleanup()
+  localStorage.clear()
+  delete document.documentElement.dataset.theme
+  usePreferencesStore.getState().syncFromStorage()
+  useThemeStore.getState().syncFromStorage()
+  useVaultUnlockStore.getState().clearUnlock()
   vi.unstubAllGlobals()
 })
 
@@ -258,7 +266,7 @@ it('retries a failed profile load from the drawer and shows the empty history st
   const router = createMemoryRouter(routes)
   render(<RouterProvider router={router} />)
 
-  fireEvent.click(await screen.findByRole('button', { name: '打开筛选' }))
+  fireEvent.click(await screen.findByRole('button', { name: '打开导航菜单' }))
   const drawer = within(await screen.findByRole('dialog'))
   fireEvent.click(drawer.getByRole('button', { name: /个人主页/ }))
   const tabs = await screen.findByRole('tablist')

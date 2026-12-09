@@ -1,5 +1,7 @@
 # 后端基础设施
 
+独立安装模式遵循[首次部署](../features/setup.md)。下述启动、配置和业务请求规则适用于正常服务，向导安装也可从受保护的持久目录加载配置。
+
 Redis 同时保存[传输加密](transport.md)的加密短期密钥和防重放记录。启动前配置独立的 Transport:WrappingKey，各实例一致。
 
 ## 配置与凭据
@@ -8,7 +10,7 @@ Redis 同时保存[传输加密](transport.md)的加密短期密钥和防重放�
 - 连接键为 `ConnectionStrings:Postgres` 和 `ConnectionStrings:Redis`。环境变量分别为 `ConnectionStrings__Postgres` 和 `ConnectionStrings__Redis`。
 - 可提交配置只使用占位值，不含密码或具体内网地址。禁止提交真实凭据。
 - 本地 Compose 从环境变量或 Git 忽略的 `.env` 读取凭据并向容器注入配置。应用不自动读取 `.env`，本机开发使用 User Secrets 或环境变量。
-- Staging、Production 和任何承载真实数据的环境必须通过环境变量或密钥管理系统提供完整连接信息。
+- Staging、Production 和任何承载真实数据的环境必须通过受保护的安装目录、环境变量或密钥管理系统提供完整连接信息。
 
 ## 数据库基础配置
 

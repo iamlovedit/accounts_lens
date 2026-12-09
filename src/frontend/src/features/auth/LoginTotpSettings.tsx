@@ -5,6 +5,7 @@ import { QueryError } from '@/components/QueryError'
 import { TotpCodeField } from '@/features/auth/TotpCodeField'
 import { ErrorCode } from '@/generated/error-codes.generated'
 import { AppError } from '@/lib/api/app-error'
+import { splitBase32Secret } from '@/lib/format/totp'
 import {
   disableLoginTotp,
   enableLoginTotp,
@@ -22,7 +23,7 @@ export function LoginTotpSettings({ userId }: { userId: string }) {
   const status = useQuery({
     queryKey,
     queryFn: ({ signal }) => loginTotpStatus(signal),
-    gcTime: 0,
+    staleTime: 30_000,
     meta: { errorPresentation: 'local' },
   })
   const [editor, setEditor] = useState<Editor>()
@@ -140,6 +141,7 @@ function TotpSettingsForm({
 }) {
   const [form] = Form.useForm<{ currentPassword: string; code: string }>()
   const setup = editor.type === 'confirm' ? editor.setup : undefined
+  const secretChunks = setup ? splitBase32Secret(setup.secret) : []
   return (
     <Form
       form={form}
@@ -153,17 +155,24 @@ function TotpSettingsForm({
       }}
     >
       {setup ? (
-        <Flex vertical align="start" gap="small">
+        <Flex vertical align="start" gap="small" className="totp-setup-box">
           <p className="profile-panel-note">用验证器扫描二维码，或手动输入下方密钥。</p>
-          <QRCode
-            type="svg"
-            value={setup.otpauthUri}
-            color="#000"
-            bgColor="#fff"
-            aria-label="验证器绑定二维码"
-          />
+          <div className="totp-qr-frame">
+            <QRCode
+              type="svg"
+              value={setup.otpauthUri}
+              color="#000"
+              bgColor="#fff"
+              bordered={false}
+              aria-label="验证器绑定二维码"
+            />
+          </div>
           <Typography.Text code copyable={{ text: setup.secret }}>
-            {setup.secret}
+            {secretChunks.map((chunk, index) => (
+              <span key={index} className="secret-chunk">
+                {chunk}
+              </span>
+            ))}
           </Typography.Text>
         </Flex>
       ) : (

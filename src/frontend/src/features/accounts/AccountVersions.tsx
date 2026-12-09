@@ -1,47 +1,49 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Button, Tag } from 'antd'
+import { Button, Tag, Tooltip } from 'antd'
 import { Icon, SectionLabel } from '@/components/Brand'
 import type { Account, Version } from '@/lib/api/accounts'
 import { CredentialKind as Kind, VaultAccountKind } from '@/generated/enums.generated'
-import { AccountActions } from './AccountControls'
-import type { CredentialAction } from './CredentialDialog'
-import { kindLabel, changeLabel } from './versions'
+import { formatDateTime, splitDateTime } from '@/lib/format/datetime'
+import { AccountActions } from '@/features/accounts/AccountControls'
+import type { CredentialAction } from '@/features/accounts/CredentialDialog'
+import { kindLabel, changeLabel } from '@/features/accounts/versions'
 
 type Open = (action: CredentialAction) => void
-const date = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' })
-const time = new Intl.DateTimeFormat('zh-CN', {
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hourCycle: 'h23',
-})
-function stamp(value: string) {
-  const d = new Date(value)
-  return Number.isNaN(d.getTime())
-    ? { day: '时间未知', clock: '' }
-    : { day: date.format(d), clock: time.format(d) }
-}
-function timestamp(value: string) {
-  const { day, clock } = stamp(value)
-  return day + ' ' + clock
-}
 
-function Note({ text, expanded, toggle }: { text: string; expanded: boolean; toggle: () => void }) {
+function Note({
+  text,
+  empty,
+  expanded,
+  toggle,
+}: {
+  text: string
+  empty: boolean
+  expanded: boolean
+  toggle: () => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const [long, setLong] = useState(false)
   useLayoutEffect(() => {
     const node = ref.current
-    if (!node) return
+    if (!node || empty) {
+      setLong(false)
+      return
+    }
     const measure = () =>
       setLong(node.scrollHeight > parseFloat(getComputedStyle(node).lineHeight) * 3 + 1)
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [text])
+  }, [text, empty])
   return (
     <>
-      <div ref={ref} className={'account-note' + (expanded ? '' : ' collapsed')}>
+      <div
+        ref={ref}
+        className={
+          'account-note' + (empty ? ' account-note-empty' : '') + (expanded ? '' : ' collapsed')
+        }
+      >
         {text}
       </div>
       {long && (
@@ -53,20 +55,67 @@ function Note({ text, expanded, toggle }: { text: string; expanded: boolean; tog
   )
 }
 
-function viewButtons(v: Version, open: Open) {
+function CopyButton({
+  targetKey,
+  label,
+  copied,
+  copying,
+  onClick,
+}: {
+  targetKey: string
+  label: string
+  copied?: string
+  copying?: string
+  onClick: () => void
+}) {
+  const isCopied = copied === targetKey
+  const text = (isCopied ? '已复制' : '复制') + label
+  return (
+    <Tooltip title={text}>
+      <Button
+        type="text"
+        className={isCopied ? 'copy-btn-copied' : undefined}
+        aria-label={text}
+        loading={copying === targetKey}
+        icon={<Icon name={isCopied ? 'check' : 'copy'} />}
+        onClick={onClick}
+      />
+    </Tooltip>
+  )
+}
+
+function viewButtons(
+  v: Version,
+  open: Open,
+  {
+    copied,
+    copying,
+    withSshCopy = false,
+  }: { copied?: string; copying?: string; withSshCopy?: boolean } = {},
+) {
   if (v.change === 'removed') return null
   const ssh = v.kind === Kind.SshKeyPair
   const suffix = ' · 第 ' + v.revision + ' 版'
+  const copySuffix = withSshCopy ? suffix : ''
   return (
     <>
       {ssh && (
-        <Button
-          type="link"
-          aria-label={'查看公钥' + suffix}
-          onClick={() => open({ type: 'public', version: v })}
-        >
-          查看公钥
-        </Button>
+        <>
+          <Button
+            type="link"
+            aria-label={'查看公钥' + suffix}
+            onClick={() => open({ type: 'public', version: v })}
+          >
+            查看公钥
+          </Button>
+          <CopyButton
+            targetKey={v.id + ':public'}
+            label={'公钥' + copySuffix}
+            copied={copied}
+            copying={copying}
+            onClick={() => open({ type: 'copyPublic', version: v })}
+          />
+        </>
       )}
       <Button
         type="link"
@@ -75,6 +124,15 @@ function viewButtons(v: Version, open: Open) {
       >
         {ssh ? '查看私钥' : '查看'}
       </Button>
+      {ssh && (
+        <CopyButton
+          targetKey={v.id}
+          label={'私钥' + copySuffix}
+          copied={copied}
+          copying={copying}
+          onClick={() => open({ type: 'copy', version: v })}
+        />
+      )}
     </>
   )
 }
@@ -128,7 +186,7 @@ export function CurrentCredentials({
                 <div className="credential-display">{status}</div>
                 {v && (
                   <small>
-                    v{v.revision} · {timestamp(v.changedAt)}
+                    v{v.revision} · {formatDateTime(v.changedAt)}
                     {v.change === 'removed' ? ' · 已移除' : ''}
                   </small>
                 )}
@@ -153,14 +211,13 @@ export function CurrentCredentials({
                     />
                   ) : (
                     <>
-                      {viewButtons(v, open)}
+                      {viewButtons(v, open, { copied, copying })}
                       {!ssh && (
-                        <Button
-                          type="text"
-                          aria-label={(copied === v.id ? '已复制' : '复制') + label}
-                          title={(copied === v.id ? '已复制' : '复制') + label}
-                          loading={copying === v.id}
-                          icon={<Icon name={copied === v.id ? 'check' : 'copy'} />}
+                        <CopyButton
+                          targetKey={v.id}
+                          label={label}
+                          copied={copied}
+                          copying={copying}
                           onClick={() => open({ type: 'copy', version: v })}
                         />
                       )}
@@ -172,26 +229,41 @@ export function CurrentCredentials({
         })}
       </div>
       <SectionLabel>备注</SectionLabel>
-      <Note text={account.note || '未填写'} expanded={expanded} toggle={toggleNote} />
+      <Note
+        text={account.note || '未填写'}
+        empty={!account.note}
+        expanded={expanded}
+        toggle={toggleNote}
+      />
       <SectionLabel>其他信息</SectionLabel>
       <div className="account-times">
-        创建时间&emsp;{timestamp(account.createdAt)}
+        创建时间&emsp;{formatDateTime(account.createdAt)}
         <br />
-        更新时间&emsp;{timestamp(account.updatedAt)}
+        更新时间&emsp;{formatDateTime(account.updatedAt)}
       </div>
     </>
   )
 }
 
-export function HistoryRows({ items, open }: { items: Version[]; open: Open }) {
+export function HistoryRows({
+  items,
+  open,
+  copied,
+  copying,
+}: {
+  items: Version[]
+  open: Open
+  copied?: string
+  copying?: string
+}) {
   return (
     <>
       {items.map((v, index) => {
-        const { day, clock } = stamp(v.changedAt)
+        const { day, clock } = splitDateTime(v.changedAt)
         const label = kindLabel[v.kind] + ' · 第 ' + v.revision + ' 版'
         return (
           <div key={v.id}>
-            {(!index || stamp(items[index - 1].changedAt).day !== day) && (
+            {(!index || splitDateTime(items[index - 1].changedAt).day !== day) && (
               <h3 className="version-date">{day}</h3>
             )}
             <div
@@ -201,14 +273,14 @@ export function HistoryRows({ items, open }: { items: Version[]; open: Open }) {
             >
               <div>
                 <strong>{kindLabel[v.kind]}</strong> <code>v{v.revision}</code>{' '}
-                {v.isCurrent && <Tag>当前</Tag>}
+                {v.isCurrent && <Tag color="success">当前</Tag>}
                 {v.change === 'removed' && <Tag color="warning">已移除</Tag>}
                 <small>
                   {clock} · {changeLabel[v.change]}
                 </small>
               </div>
               <div className="version-actions">
-                {viewButtons(v, open)}
+                {viewButtons(v, open, { copied, copying, withSshCopy: true })}
                 {!v.isCurrent && (
                   <AccountActions
                     name={label}

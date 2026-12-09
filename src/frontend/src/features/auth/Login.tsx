@@ -4,6 +4,7 @@ import { Button, Flex, Form, Input } from 'antd'
 import { Brand, Icon } from '@/components/Brand'
 import { QueryError } from '@/components/QueryError'
 import { TotpCodeField } from '@/features/auth/TotpCodeField'
+import { BRAND_NAME, useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { completeTotpLogin, login, type PasswordLoginResult, type User } from '@/lib/api/auth'
 
 interface PasswordCredentials {
@@ -21,6 +22,7 @@ export function Login({ enter }: { enter: (user: User) => void }) {
   const passwordRequest = useRef<AbortController | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [challengeId, setChallengeId] = useState<string>()
+  useDocumentTitle(challengeId ? '两步验证' : '登录')
   useEffect(
     () => () => {
       active.current?.abort()
@@ -154,7 +156,7 @@ export function Login({ enter }: { enter: (user: User) => void }) {
           </div>
           <h1>{challengeId ? '两步验证' : '欢迎回来'}</h1>
           <p className="login-lead">
-            {challengeId ? '请输入验证器中 Accounts Lens 的动态验证码。' : '登录你的 Accounts Lens'}
+            {challengeId ? `请输入验证器中${BRAND_NAME}的动态验证码。` : `登录你的${BRAND_NAME}`}
           </p>
 
           {challengeId ? (
@@ -198,6 +200,7 @@ export function Login({ enter }: { enter: (user: User) => void }) {
                 rules={[{ required: true, type: 'email', message: '请输入有效的邮箱地址' }]}
               >
                 <Input
+                  autoFocus
                   autoComplete={enabled ? 'username webauthn' : 'username'}
                   inputMode="email"
                   prefix={<Icon name="user" />}

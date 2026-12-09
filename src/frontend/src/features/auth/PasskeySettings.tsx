@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Flex, Form, Input, Skeleton, Typography } from 'antd'
+import { Alert, Button, Empty, Flex, Form, Input, Skeleton } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { QueryError } from '@/components/QueryError'
+import { formatDateTime } from '@/lib/format/datetime'
 import {
   deletePasskey,
   listPasskeys,
@@ -42,11 +43,12 @@ function PasskeyManagement() {
   const [edit, setEdit] = useState<Edit | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>()
+  const [notification, setNotification] = useState<string>()
   const active = useRef<AbortController | null>(null)
   useEffect(() => () => active.current?.abort(), [])
   const list = useQuery({
     queryKey: ['passkeys', 'mine'],
-    gcTime: 0,
+    staleTime: 30_000,
     queryFn: ({ signal }) => listPasskeys(signal),
     meta: { errorPresentation: 'local' },
   })
@@ -54,6 +56,7 @@ function PasskeyManagement() {
     active.current?.abort()
     setBusy(false)
     setError(undefined)
+    if (next) setNotification(undefined)
     setEdit(next)
   }
   async function save({ name, password }: { name: string; password: string }) {
@@ -68,7 +71,14 @@ function PasskeyManagement() {
       else if (edit.action === '删除') await deletePasskey(edit.key.id, password, signal)
       else await renamePasskey(edit.key.id, name, signal)
       if (!signal.aborted) {
+        const message =
+          edit.action === '添加'
+            ? '已添加通行密钥'
+            : edit.action === '删除'
+              ? '已删除通行密钥'
+              : '通行密钥名称已更新'
         change(null)
+        setNotification(message)
         void list.refetch()
       }
     } catch (e) {
@@ -123,31 +133,50 @@ function PasskeyManagement() {
           </Flex>
         </Form>
       ) : (
-        <Flex vertical gap="middle">
+        <Flex vertical gap="small">
           <p className="profile-panel-note">
             使用设备指纹、面容或 PIN 登录和解锁。你仍可使用本站密码。
           </p>
+          {notification && <Alert type="success" title={notification} showIcon />}
           {list.isPending && <Skeleton active title={false} paragraph={{ rows: 2 }} />}
           {list.error && <QueryError error={list.error} onRetry={() => void list.refetch()} />}
-          {list.data?.length === 0 && <p className="profile-panel-note">尚未添加通行密钥</p>}
-          {list.data?.map((key) => (
-            <Flex key={key.id} vertical gap={4}>
-              <Typography.Text strong>{key.name}</Typography.Text>
-              <small className="profile-panel-note">
-                创建于 {new Date(key.createdAt).toLocaleString()} · 最近使用{' '}
-                {key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleString() : '从未'}
-              </small>
-              <Flex gap="small" wrap>
-                <Button onClick={() => change({ action: '重命名', key })}>重命名</Button>
-                <Button danger onClick={() => change({ action: '删除', key })}>
-                  删除
-                </Button>
-              </Flex>
-            </Flex>
-          ))}
+          {list.data?.length === 0 && (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="尚未添加通行密钥"
+              className="profile-empty"
+            />
+          )}
+          {!!list.data?.length && (
+            <ul className="profile-passkeys" aria-label="通行密钥列表">
+              {list.data.map((key) => (
+                <li key={key.id}>
+                  <div className="profile-passkey-info">
+                    <strong>{key.name}</strong>
+                    <small>
+                      创建于 <time dateTime={key.createdAt}>{formatDateTime(key.createdAt)}</time> ·
+                      最近使用{' '}
+                      {key.lastUsedAt ? (
+                        <time dateTime={key.lastUsedAt}>{formatDateTime(key.lastUsedAt)}</time>
+                      ) : (
+                        '从未'
+                      )}
+                    </small>
+                  </div>
+                  <div className="profile-passkey-actions">
+                    <Button size="small" onClick={() => change({ action: '重命名', key })}>
+                      重命名
+                    </Button>
+                    <Button danger size="small" onClick={() => change({ action: '删除', key })}>
+                      删除
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
           <Button
-            type="primary"
-            style={{ alignSelf: 'flex-start' }}
+            style={{ alignSelf: 'flex-start', marginTop: 4 }}
             onClick={() => change({ action: '添加' })}
           >
             添加通行密钥

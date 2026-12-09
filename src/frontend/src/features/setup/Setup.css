@@ -1,0 +1,84 @@
+.setup-page {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 32px 16px;
+}
+.setup-shell {
+  width: min(100%, 720px);
+  min-width: 0;
+}
+.setup-card {
+  margin-top: 24px;
+  padding: 32px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+.setup-card h1 {
+  font-size: 24px;
+  margin: 28px 0 10px;
+}
+.setup-card p {
+  color: var(--muted);
+  margin: 0 0 24px;
+}
+.setup-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+  margin-bottom: 22px;
+  background: var(--raised);
+  border-radius: var(--radius);
+}
+.setup-command code {
+  flex: 1;
+  min-width: 0;
+  font: 13px/1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.setup-card a:not(.route-error-home) {
+  color: var(--accent);
+}
+.setup-complete-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.setup-complete-status p {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.setup-address {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  gap: 16px;
+}
+.setup-card .ant-input-number {
+  width: 100%;
+}
+.setup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.setup-card .ant-alert {
+  margin-bottom: 16px;
+}
+@media (max-width: 700px) {
+  .setup-step {
+    display: none;
+  }
+  .setup-card {
+    padding: 20px;
+  }
+  .setup-page {
+    align-items: start;
+  }
+}

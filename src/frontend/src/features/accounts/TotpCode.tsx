@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { App, Button, Progress, Spin } from 'antd'
+import { App, Button, Progress, Spin, Tooltip } from 'antd'
 import { Icon } from '@/components/Brand'
+import { splitTotpCode } from '@/lib/format/totp'
 
 export function TotpCode({
   code,
@@ -74,11 +75,18 @@ export function TotpCode({
   if (seconds <= 0) return <Spin aria-label="正在刷新验证码" />
   const label = copied ? '已复制验证码' : '复制验证码'
   const color = seconds <= 5 ? 'var(--countdown-warning)' : 'var(--accent)'
+  const groups = splitTotpCode(code)
   return (
     <div className="totp-row">
-      <code className="totp-code" ref={display}>
-        {code}
-      </code>
+      <Tooltip title="点击复制验证码">
+        <code className="totp-code" ref={display} aria-label={code} onClick={() => void copy()}>
+          {groups.map((group, index) => (
+            <span key={index} className="totp-code-group">
+              {group}
+            </span>
+          ))}
+        </code>
+      </Tooltip>
       <Button
         type="text"
         size="large"

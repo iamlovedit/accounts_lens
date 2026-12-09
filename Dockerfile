@@ -16,7 +16,9 @@ RUN dotnet publish AccountsLens.Application/AccountsLens.Application.csproj -c R
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
-RUN mkdir logs && chown app:app logs
+RUN mkdir logs data && chown app:app logs data && chmod 700 data
+ENV Setup__Directory=/app/data
+VOLUME ["/app/data"]
 COPY --from=backend /publish/ ./
 COPY --from=frontend /web/dist/ ./wwwroot/
 USER app

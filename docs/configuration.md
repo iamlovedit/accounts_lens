@@ -35,6 +35,13 @@ Set `Transport__WrappingKey` before upgrading. Generate a separate random 32-byt
 
 ## Deployment
 
+For a fresh container, follow the [installation wizard](../README.md#首次部署).
+Mount a persistent volume at `/app/data`. Back up the entire directory securely.
+The wizard tests existing services and creates the first administrator. Only
+installation endpoints run before Redis is available. Serve them over HTTPS,
+preserve Host and Origin, and exclude request headers and bodies from logs.
+The following instructions apply to externally managed credentials.
+
 Provide complete connection strings through `ConnectionStrings__Postgres` and
 `ConnectionStrings__Redis` in the deployment secret store. Do not put passwords in
 tracked JSON files, `.env.example`, logs, or application diagnostics.

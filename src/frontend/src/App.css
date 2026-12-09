@@ -20,7 +20,7 @@
   --error: #c0362c;
   --info: #1d6fb8;
   /* CSS-only colours: no Ant Design token mirrors them. */
-  --star: #c98a04;
+  --star: #b07600;
   --countdown-warning: #c2410c;
   --claude-tile: #f7ece6;
   --claude-tile-line: #ecd5c8;
@@ -35,8 +35,35 @@
     ui-monospace, SFMono-Regular, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'Liberation Mono',
     'PingFang SC', 'Microsoft YaHei', monospace;
 }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0f1110;
+  --surface: #171a18;
+  --raised: #1f2321;
+  --field: #121514;
+  --line: #272c29;
+  --line-strong: #3a403c;
+  --text: #e8ebe6;
+  --muted: #a3aaa2;
+  --dim: #858c84;
+  --accent: #4cc38a;
+  --accent-hover: #6bd3a0;
+  --accent-ink: #06231a;
+  --accent-soft: #15291f;
+  --accent-soft-hover: #1a3427;
+  --accent-line: #23493a;
+  --warn: #e0b252;
+  --error: #ff7b72;
+  --info: #79c0ff;
+  --star: #e8b93c;
+  --countdown-warning: #ff9b52;
+  --claude-tile: #2a1c15;
+  --claude-tile-line: #4a2f22;
+  --shadow-card: none;
+  --shadow-hover: none;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     color-scheme: dark;
     --bg: #0f1110;
     --surface: #171a18;
@@ -213,13 +240,63 @@ a:focus-visible {
 .side-nav .section-label {
   margin: 20px 10px 8px;
 }
+.side-nav a.nav-empty:not([aria-current='page']) {
+  opacity: 0.64;
+}
+.side-nav a.nav-empty:hover {
+  opacity: 1;
+}
 .side-user {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   margin-top: auto;
   padding: 10px 12px;
   border-top: 1px solid var(--line);
+}
+.side-user-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+.side-drawer .ant-drawer-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.side-drawer .ant-drawer-header .brand {
+  padding: 0;
+}
+.boot-splash {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  background: var(--bg);
+}
+.boot-splash-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.unlock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.unlock-pill .icon {
+  width: 13px;
+  height: 13px;
 }
 .profile-trigger {
   display: flex;
@@ -330,11 +407,12 @@ a:focus-visible {
 .account-card {
   display: flex;
   flex-direction: column;
-  padding: 16px 16px 8px;
+  padding: 16px 16px 10px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
+  cursor: pointer;
   transition:
     border-color 0.15s,
     box-shadow 0.15s;
@@ -342,6 +420,24 @@ a:focus-visible {
 .account-card:hover {
   border-color: var(--line-strong);
   box-shadow: var(--shadow-hover);
+}
+.account-card:hover .identity strong {
+  color: var(--accent);
+}
+.account-card-skeleton {
+  cursor: default;
+  gap: 12px;
+  padding: 16px;
+}
+.account-card-skeleton:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-card);
+}
+.table-skeleton {
+  padding: 16px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
 }
 .card-head,
 .card-foot {
@@ -472,8 +568,44 @@ a:focus-visible {
   align-items: center;
   min-height: 36px;
 }
+.card-foot-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
 .card-foot > span:last-child {
   margin-right: -6px;
+}
+.card-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.card-meta-item .icon {
+  width: 13px;
+  height: 13px;
+}
+.table-star-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--star);
+  flex: none;
+}
+.table-star-icon .icon {
+  width: 14px;
+  height: 14px;
+}
+.identity-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
 }
 .status {
   display: inline-flex;
@@ -493,6 +625,29 @@ a:focus-visible {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 500;
+}
+button.status.on {
+  border: 1px solid transparent;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s;
+}
+button.status.on:hover {
+  background: var(--accent-soft-hover);
+  border-color: var(--accent-line);
+}
+.empty-hint {
+  margin: 4px 0 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+.search-shortcut-key {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--dim);
+  font: 11px/1.4 var(--font-mono);
 }
 
 /* ── Data table ─────────────────────────────────────────────────────── */
@@ -995,6 +1150,9 @@ select:-moz-autofill {
   overflow-wrap: anywhere;
   line-height: 1.65;
 }
+.account-note-empty {
+  color: var(--dim);
+}
 .account-note.collapsed {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1023,6 +1181,52 @@ select:-moz-autofill {
   font: 13.5px/1.6 var(--font-mono);
   user-select: text;
 }
+.credential-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 96px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.reveal-countdown {
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.reveal-countdown-bar {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+.reveal-countdown-bar.warning {
+  background: var(--countdown-warning);
+}
+.copy-btn-copied.ant-btn,
+.copy-btn-copied.ant-btn:not(:disabled):hover {
+  color: var(--accent);
+}
+.drawer-unlock-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 24px 0;
+}
+.history-fetching {
+  opacity: 0.65;
+  transition: opacity 0.15s;
+}
+.modal-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
 .ant-modal-body > div > .section-label:first-child {
   margin-top: 4px;
 }
@@ -1033,10 +1237,111 @@ select:-moz-autofill {
   padding-block: 10px 2px;
 }
 .totp-code {
+  display: inline-flex;
+  align-items: baseline;
   color: var(--text);
   font: 600 clamp(1.5rem, 7.6vw, 2.1rem) / 1.25 var(--font-mono);
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
+  cursor: pointer;
   user-select: text;
+}
+.totp-code-group + .totp-code-group {
+  margin-inline-start: 0.34em;
+}
+.totp-input.ant-input {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  font-variant-numeric: tabular-nums;
+}
+.totp-setup-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.totp-setup-hint.ok {
+  color: var(--accent);
+  font-weight: 500;
+}
+.totp-setup-hint.busy {
+  color: var(--muted);
+}
+.totp-setup-hint .icon {
+  width: 14px;
+  height: 14px;
+}
+.totp-qr-frame {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: #ffffff;
+}
+.totp-setup-box {
+  margin-bottom: 16px;
+}
+.secret-chunk + .secret-chunk {
+  margin-inline-start: 0.45em;
+}
+.platform-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.password-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+.password-strength {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.password-strength-bars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.password-strength-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background-color 0.15s;
+}
+.password-strength-bar.active.tone-error {
+  background: var(--error);
+}
+.password-strength-bar.active.tone-warn {
+  background: var(--warn);
+}
+.password-strength-bar.active.tone-info {
+  background: var(--info);
+}
+.password-strength-bar.active.tone-accent {
+  background: var(--accent);
+}
+.password-strength-label {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.password-strength-label.tone-error {
+  color: var(--error);
+}
+.password-strength-label.tone-warn {
+  color: var(--warn);
+}
+.password-strength-label.tone-info {
+  color: var(--info);
+}
+.password-strength-label.tone-accent {
+  color: var(--accent);
 }
 @media (max-width: 480px) {
   .account-scroll {
@@ -1104,6 +1409,47 @@ p.profile-activity-note {
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
+}
+.profile-sessions > li.profile-session-current {
+  border-color: var(--accent-line);
+}
+.profile-passkeys {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.profile-passkeys > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.profile-passkeys > li + li {
+  margin-top: 10px;
+}
+.profile-passkey-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.profile-passkey-info strong {
+  display: block;
+  font-weight: 600;
+}
+.profile-passkey-info small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.profile-passkey-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 .profile-session-info {
   display: grid;
@@ -1265,7 +1611,8 @@ p.profile-activity-note {
     --profile-tab-padding: 10px;
     --profile-panel-padding: 12px;
   }
-  .profile-sessions > li {
+  .profile-sessions > li,
+  .profile-passkeys > li {
     align-items: flex-start;
     flex-direction: column;
     padding: 12px;
@@ -1287,9 +1634,13 @@ p.profile-activity-note {
 }
 
 /* Monochrome marks are drawn in black; on dark surfaces invert the glyph, not the tile. */
+:root[data-theme='dark'] .logo.GitHub img,
+:root[data-theme='dark'] .logo.Apple img {
+  filter: invert(1);
+}
 @media (prefers-color-scheme: dark) {
-  .logo.GitHub img,
-  .logo.Apple img {
+  :root:not([data-theme='light']) .logo.GitHub img,
+  :root:not([data-theme='light']) .logo.Apple img {
     filter: invert(1);
   }
 }

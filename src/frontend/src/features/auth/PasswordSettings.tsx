@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Flex, Form, Input } from 'antd'
+import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter'
 import { QueryError } from '@/components/QueryError'
 import { ErrorCode } from '@/generated/error-codes.generated'
 import { AppError } from '@/lib/api/app-error'
@@ -67,6 +68,8 @@ function ChangePasswordForm({
   onCancel: () => void
   onSaved: (outcome: PasswordChangeOutcome) => void
 }) {
+  const [form] = Form.useForm<ChangePasswordRequest>()
+  const watchedNewPassword = Form.useWatch('newPassword', form)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>()
   const active = useRef<AbortController | null>(null)
@@ -96,6 +99,7 @@ function ChangePasswordForm({
 
   return (
     <Form<ChangePasswordRequest>
+      form={form}
       clearOnDestroy
       disabled={busy}
       layout="vertical"
@@ -118,7 +122,12 @@ function ChangePasswordForm({
         name="newPassword"
         label="新密码"
         dependencies={['currentPassword']}
-        extra={passwordHint}
+        extra={
+          <>
+            <div>{passwordHint}</div>
+            <PasswordStrengthMeter password={watchedNewPassword} />
+          </>
+        }
         rules={[
           { required: true, whitespace: true, message: '请输入新密码' },
           { ...passwordLength, message: `请${passwordHint}` },

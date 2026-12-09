@@ -20,6 +20,11 @@ export const routes: RouteObject[] = [
       { path: accountPaths.platform, caseSensitive: true, Component: Accounts },
     ],
   },
+  {
+    path: '/setup',
+    lazy: async () => ({ Component: (await import('@/features/setup/Setup')).Setup }),
+    ErrorBoundary: RouteError,
+  },
 ]
 
 export const router = createBrowserRouter(routes)

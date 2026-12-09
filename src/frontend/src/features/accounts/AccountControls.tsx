@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { Button, Dropdown, type MenuProps } from 'antd'
 import { Icon } from '@/components/Brand'
 import { iconUrl } from '@/components/icon-url'
-import { logos, platformName } from './platforms'
+import { logos, platformName } from '@/features/accounts/platforms'
+
 export function Logo({ platform }: { platform?: string }) {
   if (platform === undefined)
     return (
@@ -21,6 +22,7 @@ export function Logo({ platform }: { platform?: string }) {
     </span>
   )
 }
+
 export function AccountActions({ name, items }: { name: string; items: MenuProps['items'] }) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)

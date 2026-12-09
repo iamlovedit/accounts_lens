@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, App, Button, Empty, Pagination, Segmented, Skeleton, Space, Tabs } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Icon } from '@/components/Brand'
 import { QueryError } from '@/components/QueryError'
 import { getAccount, history, type Account } from '@/lib/api/accounts'
 import { CredentialKind, VaultAccountKind } from '@/generated/enums.generated'
-import { AccountDrawer } from './AccountDrawer'
-import { Logo } from './AccountControls'
-import { CurrentCredentials, HistoryRows } from './AccountVersions'
-import { platformName } from './platforms'
-import { CredentialDialog, type CredentialAction } from './CredentialDialog'
-import { kindLabel } from './versions'
+import { AccountDrawer } from '@/features/accounts/AccountDrawer'
+import { Logo } from '@/features/accounts/AccountControls'
+import { CurrentCredentials, HistoryRows } from '@/features/accounts/AccountVersions'
+import { platformName } from '@/features/accounts/platforms'
+import { CredentialDialog, type CredentialAction } from '@/features/accounts/CredentialDialog'
+import { kindLabel } from '@/features/accounts/versions'
+import { useUnlockRemaining } from '@/hooks/useUnlockRemaining'
 
 const filters = [
   { label: '全部', value: 'all' as const },
@@ -43,13 +45,14 @@ export function AccountDetail({
   const [filter, setFilter] = useState<Filter>('all')
   const [expanded, setExpanded] = useState(false)
   const [action, setAction] = useState<CredentialAction | null>(null)
-  const [copied, setCopied] = useState<string>()
+  const [copied, setCopied] = useState<{ key: string; label: string }>()
   const timer = useRef<number | undefined>(undefined)
+  const unlockRemaining = useUnlockRemaining()
   useEffect(() => () => window.clearTimeout(timer.current), [])
-  function copiedVersion(version: string) {
-    setCopied(version)
+  function copiedVersion(key: string, label: string) {
+    setCopied({ key, label })
     window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setCopied(undefined), 1500)
+    timer.current = window.setTimeout(() => setCopied(undefined), 1800)
   }
   const client = useQueryClient()
   const { message } = App.useApp()
@@ -65,6 +68,8 @@ export function AccountDetail({
   const versions = useQuery({
     queryKey: ['account', id, 'versions', current, number, kind ?? 'all'],
     queryFn: ({ signal }) => history(id, number, current, signal, kind),
+    placeholderData: (previousData, previousQuery) =>
+      !current && previousQuery?.queryKey[3] === false ? previousData : undefined,
     meta: { errorPresentation: 'local' },
   })
   const outdated = versions.data?.items.some(
@@ -115,6 +120,12 @@ export function AccountDetail({
   ) : (
     title
   )
+  const copyingKey =
+    action?.type === 'copy'
+      ? action.version.id
+      : action?.type === 'copyPublic'
+        ? action.version.id + ':public'
+        : undefined
   const body = (
     <div
       className="account-scroll"
@@ -123,6 +134,9 @@ export function AccountDetail({
         positions.current[tab] = event.currentTarget.scrollTop
       }}
     >
+      <span className="sr" role="status" aria-live="polite">
+        {copied ? '已复制' + copied.label : ''}
+      </span>
       {query.isError && <QueryError error={query.error} onRetry={() => void query.refetch()} />}
       {!current && a && !ssh && (
         <Segmented<Filter>
@@ -140,26 +154,34 @@ export function AccountDetail({
         <QueryError error={versions.error} onRetry={() => void versions.refetch()} />
       )}
       {outdated && <Alert type="warning" title="请更新后端后查看凭据版本。" />}
-      {(query.isPending || versions.isPending) && <Skeleton active />}
+      {(query.isPending || (versions.isPending && !data)) && <Skeleton active />}
       {current && a && !query.isPending && !versions.isPending && (
         <CurrentCredentials
           account={a}
           items={data?.items ?? []}
           open={(next) => {
-            if (next.type === 'copy') setCopied(undefined)
+            if (next.type === 'copy' || next.type === 'copyPublic') setCopied(undefined)
             setAction(next)
           }}
-          copied={copied}
-          copying={action?.type === 'copy' ? action.version.id : undefined}
+          copied={copied?.key}
+          copying={copyingKey}
           expanded={expanded}
           toggleNote={() => setExpanded((v) => !v)}
         />
       )}
       {!current && data && (
-        <>
+        <div className={versions.isPlaceholderData ? 'history-fetching' : undefined}>
           <div className="version-count">共 {data.totalCount} 条记录</div>
           {data.items.length ? (
-            <HistoryRows items={data.items} open={setAction} />
+            <HistoryRows
+              items={data.items}
+              open={(next) => {
+                if (next.type === 'copy' || next.type === 'copyPublic') setCopied(undefined)
+                setAction(next)
+              }}
+              copied={copied?.key}
+              copying={copyingKey}
+            />
           ) : (
             <Empty description={page > 1 ? '此页没有版本' : '暂无匹配的版本'}>
               {page > 1 ? (
@@ -178,12 +200,20 @@ export function AccountDetail({
             total={data.totalCount}
             onChange={goTo}
           />
-        </>
+        </div>
       )}
     </div>
   )
   const content = (
     <div className="account-browse">
+      {unlockRemaining && (
+        <div className="drawer-unlock-bar">
+          <span className="unlock-pill" role="status">
+            <Icon name="unlock" />
+            已解锁 {unlockRemaining}
+          </span>
+        </div>
+      )}
       <Tabs
         activeKey={tab}
         destroyOnHidden

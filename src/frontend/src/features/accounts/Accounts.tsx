@@ -1,5 +1,4 @@
-import { ProfileDialog } from '@/features/auth/ProfileDialog'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Alert,
   App,
@@ -11,8 +10,10 @@ import {
   Segmented,
   Select,
   Skeleton,
+  Space,
   Table,
   Tooltip,
+  type InputRef,
   type MenuProps,
 } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -25,11 +26,13 @@ import {
   useOutletContext,
   useParams,
 } from 'react-router'
-import { Logo, AccountActions } from './AccountControls'
+import { ProfileDialog } from '@/features/auth/ProfileDialog'
+import { Logo, AccountActions } from '@/features/accounts/AccountControls'
 import { Brand, Icon, SectionLabel } from '@/components/Brand'
 import { QueryError } from '@/components/QueryError'
 import type { User } from '@/lib/api/auth'
 import { listAccounts, type Account } from '@/lib/api/accounts'
+import { formatDate } from '@/lib/format/datetime'
 import { platformName, presets } from '@/features/accounts/platforms'
 import { AccountDrawer } from '@/features/accounts/AccountDrawer'
 import { useStars } from '@/features/accounts/useStars'
@@ -38,6 +41,16 @@ import { DeleteAccountDialog } from '@/features/accounts/DeleteAccountDialog'
 import { CredentialDialog } from '@/features/accounts/CredentialDialog'
 import { accountPaths } from '@/features/accounts/paths'
 import { VaultAccountKind } from '@/generated/enums.generated'
+import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { useUnlockRemaining } from '@/hooks/useUnlockRemaining'
+import { usePreferencesStore, type AccountSort, type AccountView } from '@/stores/preferences'
+import { themeModeLabel, useThemeStore, type ThemeMode } from '@/stores/theme'
+
+const themeIcon: Record<ThemeMode, string> = {
+  system: 'monitor',
+  light: 'sun',
+  dark: 'moon',
+}
 
 function Status({ on }: { on: boolean }) {
   return (
@@ -45,6 +58,18 @@ function Status({ on }: { on: boolean }) {
       <Icon name={on ? 'shield-check' : 'shield-off'} />
       {on ? '已启用双重验证' : '未启用双重验证'}
     </span>
+  )
+}
+
+function CardsSkeleton() {
+  return (
+    <section className="cards" aria-label="正在加载账号列表">
+      {Array.from({ length: 6 }, (_, index) => (
+        <div key={index} className="account-card account-card-skeleton">
+          <Skeleton active avatar={{ shape: 'square', size: 40 }} title paragraph={{ rows: 1 }} />
+        </div>
+      ))}
+    </section>
   )
 }
 
@@ -64,6 +89,15 @@ export function Accounts() {
   const navigate = useNavigate()
   const client = useQueryClient()
   const { message } = App.useApp()
+  const searchInput = useRef<InputRef>(null)
+  const themeMode = useThemeStore((state) => state.mode)
+  const cycleTheme = useThemeStore((state) => state.cycleMode)
+  const view = usePreferencesStore((state) => state.view)
+  const setView = usePreferencesStore((state) => state.setView)
+  const sort = usePreferencesStore((state) => state.sort)
+  const setSort = usePreferencesStore((state) => state.setSort)
+  const unlockRemaining = useUnlockRemaining()
+
   const listKey = ['accounts', user.id]
   const list = useQuery({
     queryKey: listKey,
@@ -81,23 +115,59 @@ export function Accounts() {
     setDetail(id)
   }
   const counts = new Map<string, number>(presets.map((p) => [p, 0]))
+  const customProviders = new Set<string>()
   let starred = 0
   let ssh = 0
   for (const row of rows) {
-    if (row.provider) counts.set(row.provider, (counts.get(row.provider) ?? 0) + 1)
+    if (row.provider) {
+      counts.set(row.provider, (counts.get(row.provider) ?? 0) + 1)
+      if (!presets.includes(row.provider)) customProviders.add(row.provider)
+    }
     if (row.kind === VaultAccountKind.SshKey) ssh++
     if (row.isStarred) starred++
   }
-  const providers = [...counts.keys()]
+  const providers = [
+    ...presets,
+    ...[...customProviders].sort((a, b) => a.localeCompare(b, 'zh-CN')),
+  ]
   const [filterPath, setFilterPath] = useState(pathname)
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
-  const [view, setView] = useState('卡片')
-  const [sort, setSort] = useState('recent')
   const [menu, setMenu] = useState(false)
   const [detail, setDetail] = useState<string | null>(null)
   const [codeAccount, setCodeAccount] = useState<string | null>(null)
   const [adding, setAdding] = useState<'open' | 'closing' | null>(null)
+
+  const overlayOpen =
+    menu ||
+    profileDialog !== null ||
+    detail !== null ||
+    editing !== null ||
+    deleting !== null ||
+    codeAccount !== null ||
+    adding !== null
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (overlayOpen) return
+      const isCmdK = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k'
+      const target = event.target as HTMLElement | null
+      const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable
+      const isSlash =
+        event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !typing
+      if (isCmdK || isSlash) {
+        event.preventDefault()
+        searchInput.current?.focus({ cursor: 'all' })
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [overlayOpen])
+
   function updated(id: string) {
     setEditing(null)
     setDetail(null)
@@ -122,6 +192,7 @@ export function Accounts() {
       : isStarred
         ? '星标账号'
         : '全部账号'
+  useDocumentTitle(titleLabel)
   const addLabel = isSsh ? '添加 SSH 密钥' : '添加账号'
   const term = query.trim().toLowerCase()
   const visible = rows.filter(
@@ -131,9 +202,15 @@ export function Accounts() {
         : isStarred
           ? a.isStarred
           : !provider || a.provider === provider) &&
-      [a.displayName, a.provider, a.maskedLoginName, a.sshFingerprint].some((v) =>
-        v?.toLowerCase().includes(term),
-      ),
+      [
+        a.displayName,
+        a.provider,
+        a.provider ? platformName(a.provider) : undefined,
+        a.kind === VaultAccountKind.SshKey ? 'ssh 密钥' : undefined,
+        a.maskedLoginName,
+        a.sshFingerprint,
+        a.note,
+      ].some((v) => v?.toLowerCase().includes(term)),
   )
   if (sort === 'name') visible.sort((a, b) => a.displayName.localeCompare(b.displayName, 'zh-CN'))
   const pageSize = 18
@@ -149,10 +226,12 @@ export function Accounts() {
     count: number,
     active: boolean,
     icon: React.ReactNode,
+    dimWhenEmpty = false,
   ) => (
     <Link
       key={to}
       to={to}
+      className={dimWhenEmpty && count === 0 ? 'nav-empty' : undefined}
       aria-current={active ? 'page' : undefined}
       onClick={(event) => {
         if (
@@ -172,9 +251,10 @@ export function Accounts() {
       <small>{count}</small>
     </Link>
   )
-  const side = (
+  const themeLabel = `主题：${themeModeLabel[themeMode]}（点击切换）`
+  const renderSide = (includeBrand: boolean) => (
     <>
-      <Brand />
+      {includeBrand && <Brand />}
       <nav className="side-nav" aria-label="账号分类">
         {nav(
           accountPaths.all,
@@ -185,7 +265,7 @@ export function Accounts() {
         )}
         {nav(accountPaths.starred, '星标账号', starred, isStarred, <Icon name="star" />)}
         {nav(accountPaths.ssh, 'SSH 密钥', ssh, isSsh, <Icon name="lock-keyhole" />)}
-        <SectionLabel>账号类型</SectionLabel>
+        <SectionLabel>所属平台</SectionLabel>
         {providers.map((p) =>
           nav(
             generatePath(accountPaths.platform, { provider: p }),
@@ -193,6 +273,7 @@ export function Accounts() {
             counts.get(p) ?? 0,
             provider === p,
             <Logo platform={p} />,
+            true,
           ),
         )}
       </nav>
@@ -214,37 +295,59 @@ export function Accounts() {
             <small>个人主页</small>
           </span>
         </button>
-        <Tooltip title="退出登录">
-          <Button
-            type="text"
-            aria-label="退出登录"
-            icon={<Icon name="log-out" />}
-            loading={leaving}
-            onClick={exit}
-          />
-        </Tooltip>
+        <div className="side-user-actions">
+          <Tooltip title={themeLabel}>
+            <Button
+              type="text"
+              aria-label={themeLabel}
+              icon={<Icon name={themeIcon[themeMode]} />}
+              onClick={cycleTheme}
+            />
+          </Tooltip>
+          <Tooltip title="退出登录">
+            <Button
+              type="text"
+              aria-label="退出登录"
+              icon={<Icon name="log-out" />}
+              loading={leaving}
+              onClick={exit}
+            />
+          </Tooltip>
+        </div>
       </footer>
     </>
   )
-  const starDisabled = outdated || toggle.isPending || migration.isPending
-  const starSaving = (a: Account) => toggle.isPending && toggle.variables.id === a.id
-  const star = (a: Account) => (
-    <Button
-      type="text"
-      aria-label={a.displayName + ' 星标'}
-      aria-pressed={a.isStarred}
-      className={a.isStarred ? 'gold' : 'muted'}
-      icon={<Icon name={a.isStarred ? 'star-filled' : 'star'} />}
-      disabled={starDisabled}
-      loading={starSaving(a)}
-      onClick={() => toggle.mutate(a)}
-    />
-  )
-  const title = (a: Account) => (
-    <button className="identity" onClick={() => openDetail(a.id)}>
+  const starSaving = (a: Account) => toggle.isPending && toggle.variables?.id === a.id
+  const starDisabled = (a: Account) => outdated || migration.isPending || starSaving(a)
+  const star = (a: Account) => {
+    const tooltip = a.isStarred ? '取消星标' : '添加星标'
+    return (
+      <Tooltip title={tooltip}>
+        <Button
+          type="text"
+          aria-label={a.displayName + ' 星标'}
+          aria-pressed={a.isStarred}
+          className={a.isStarred ? 'gold' : 'muted'}
+          icon={<Icon name={a.isStarred ? 'star-filled' : 'star'} />}
+          disabled={starDisabled(a)}
+          loading={starSaving(a)}
+          onClick={() => toggle.mutate(a)}
+        />
+      </Tooltip>
+    )
+  }
+  const title = (a: Account, { showStar = false } = {}) => (
+    <button type="button" className="identity" onClick={() => openDetail(a.id)}>
       <Logo platform={a.provider} />
       <span>
-        <strong>{a.displayName}</strong>
+        <span className="identity-title-row">
+          <strong title={a.displayName}>{a.displayName}</strong>
+          {showStar && a.isStarred && (
+            <span className="table-star-icon" title="已加星标" aria-label="已加星标">
+              <Icon name="star-filled" />
+            </span>
+          )}
+        </span>
         <small>{a.provider ? platformName(a.provider) : 'SSH 密钥'}</small>
       </span>
     </button>
@@ -267,7 +370,7 @@ export function Accounts() {
       items.push({
         key: 'star',
         label: starSaving(a) ? '正在更新星标…' : starLabel,
-        disabled: starDisabled,
+        disabled: starDisabled(a),
         onClick: () => toggle.mutate(a),
       })
     }
@@ -282,12 +385,84 @@ export function Accounts() {
     )
     return <AccountActions name={a.displayName} items={items} />
   }
+  function renderEmptyFiltered() {
+    if (term) {
+      return (
+        <Empty
+          description={
+            <>
+              <div>未找到与「{query.trim()}」匹配的条目</div>
+              <p className="empty-hint">可尝试其他关键词，或查看全部账号</p>
+            </>
+          }
+        >
+          <Space wrap>
+            <Button
+              type="primary"
+              onClick={() => {
+                setQuery('')
+                setPage(1)
+              }}
+            >
+              清空搜索
+            </Button>
+            <Button onClick={showAll}>查看全部账号</Button>
+          </Space>
+        </Empty>
+      )
+    }
+    if (isStarred) {
+      return (
+        <Empty
+          description={
+            <>
+              <div>还没有星标账号</div>
+              <p className="empty-hint">点击任意条目的星标即可收藏常用凭据</p>
+            </>
+          }
+        >
+          <Button onClick={showAll}>查看全部账号</Button>
+        </Empty>
+      )
+    }
+    if (isSsh) {
+      return (
+        <Empty description="还没有 SSH 密钥">
+          <Space wrap>
+            <Button type="primary" onClick={() => setAdding('open')}>
+              添加 SSH 密钥
+            </Button>
+            <Button onClick={showAll}>查看全部账号</Button>
+          </Space>
+        </Empty>
+      )
+    }
+    if (provider) {
+      const name = platformName(provider)
+      return (
+        <Empty description={`还没有 ${name} 账号`}>
+          <Space wrap>
+            <Button type="primary" onClick={() => setAdding('open')}>
+              添加 {name} 账号
+            </Button>
+            <Button onClick={showAll}>查看全部账号</Button>
+          </Space>
+        </Empty>
+      )
+    }
+    return (
+      <Empty description="没有匹配的账号">
+        <Button onClick={showAll}>查看全部账号</Button>
+      </Empty>
+    )
+  }
   return (
     <div className="shell">
-      <aside className="sidebar">{side}</aside>
+      <aside className="sidebar">{renderSide(true)}</aside>
       <Drawer
         placement="left"
         size={280}
+        title={<Brand />}
         rootClassName="side-drawer"
         open={menu}
         onClose={() => setMenu(false)}
@@ -296,7 +471,7 @@ export function Accounts() {
         }}
         styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column' } }}
       >
-        {side}
+        {renderSide(false)}
       </Drawer>
       <ProfileDialog
         open={profileDialog === 'open'}
@@ -307,13 +482,21 @@ export function Accounts() {
         <header className="page-header">
           <Button
             className="mobile"
-            aria-label="打开筛选"
+            aria-label="打开导航菜单"
             icon={<Icon name="menu" />}
             onClick={() => setMenu(true)}
           />
           <h1 className="page-title truncate">{titleLabel}</h1>
           {!list.isPending && !!list.data && !!visible.length && (
-            <span className="page-count">{visible.length + ' 个账号'}</span>
+            <span className="page-count">{visible.length + (isSsh ? ' 个密钥' : ' 个账号')}</span>
+          )}
+          {unlockRemaining && (
+            <Tooltip title="当前会话凭据库已解锁，过期前可直接查看与复制凭据">
+              <span className="unlock-pill" role="status">
+                <Icon name="unlock" />
+                已解锁 {unlockRemaining}
+              </span>
+            </Tooltip>
           )}
           <Button
             type="primary"
@@ -327,17 +510,25 @@ export function Accounts() {
         </header>
         <div className="tools">
           <Input
+            ref={searchInput}
             aria-label="搜索账号"
             allowClear
             prefix={<Icon name="search" />}
-            placeholder="搜索名称、平台、脱敏登录名或 SSH 指纹"
+            suffix={
+              !query ? (
+                <kbd className="search-shortcut-key" aria-hidden>
+                  /
+                </kbd>
+              ) : undefined
+            }
+            placeholder="搜索名称、平台、登录名、指纹或备注"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
               setPage(1)
             }}
           />
-          <Select
+          <Select<AccountSort>
             aria-label="排序"
             prefix={<Icon name="arrow-down-wide-narrow" />}
             value={sort}
@@ -350,11 +541,11 @@ export function Accounts() {
               { value: 'name', label: '名称排序' },
             ]}
           />
-          <Segmented
+          <Segmented<AccountView>
             aria-label="显示方式"
             value={view}
-            onChange={(v) => setView(String(v))}
-            options={['卡片', '表格'].map((v, i) => ({
+            onChange={(v) => setView(v)}
+            options={(['卡片', '表格'] as const).map((v, i) => ({
               value: v,
               label: (
                 <span title={v} aria-label={v}>
@@ -387,35 +578,76 @@ export function Accounts() {
           />
         )}
         {list.isPending ? (
-          <Skeleton active />
+          view === '卡片' ? (
+            <CardsSkeleton />
+          ) : (
+            <div className="table-skeleton" aria-label="正在加载账号列表">
+              <Skeleton active paragraph={{ rows: 5 }} />
+            </div>
+          )
         ) : !list.data ? null : !rows.length ? (
           <Empty description="还没有账号">
-            <Button onClick={() => setAdding('open')}>添加第一个账号</Button>
+            <Button type="primary" onClick={() => setAdding('open')}>
+              添加第一个账号
+            </Button>
           </Empty>
         ) : !visible.length ? (
-          <Empty description="没有匹配的账号">
-            <Button onClick={showAll}>查看全部账号</Button>
-          </Empty>
+          renderEmptyFiltered()
         ) : view === '卡片' ? (
           <section className="cards">
-            {shown.map((a) => (
-              <article key={a.id} className="account-card">
-                <div className="card-head">
-                  {title(a)}
-                  {star(a)}
-                </div>
-                <p className="card-login">
-                  <Icon name={a.sshFingerprint ? 'lock-keyhole' : 'user'} />
-                  <span className="truncate" title={a.sshFingerprint}>
-                    {a.sshFingerprint ?? a.maskedLoginName}
-                  </span>
-                </p>
-                <div className="card-foot">
-                  {a.kind === VaultAccountKind.SshKey ? <span /> : <Status on={a.hasTotp} />}
-                  {more(a)}
-                </div>
-              </article>
-            ))}
+            {shown.map((a) => {
+              const summaryText = a.sshFingerprint ?? a.maskedLoginName
+              return (
+                <article
+                  key={a.id}
+                  className="account-card"
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest('button, a, [role="menu"]')) return
+                    openDetail(a.id)
+                  }}
+                >
+                  <div className="card-head">
+                    {title(a)}
+                    {star(a)}
+                  </div>
+                  <p className="card-login">
+                    <Icon name={a.sshFingerprint ? 'lock-keyhole' : 'user'} />
+                    <span className="truncate" title={summaryText}>
+                      {summaryText}
+                    </span>
+                  </p>
+                  <div className="card-foot">
+                    <div className="card-foot-meta">
+                      {a.kind === VaultAccountKind.SshKey ? (
+                        <span className="card-meta-item">更新于 {formatDate(a.updatedAt)}</span>
+                      ) : a.hasTotp ? (
+                        <Tooltip title="点击查看动态验证码">
+                          <button
+                            type="button"
+                            className="status on"
+                            aria-label={a.displayName + ' 查看验证码'}
+                            onClick={() => setCodeAccount(a.id)}
+                          >
+                            <Icon name="shield-check" />
+                            已启用双重验证
+                          </button>
+                        </Tooltip>
+                      ) : (
+                        <Status on={false} />
+                      )}
+                      {a.note && (
+                        <Tooltip title="包含备注">
+                          <span className="card-meta-item" aria-label="包含备注">
+                            <Icon name="sticky-note" />
+                          </span>
+                        </Tooltip>
+                      )}
+                    </div>
+                    {more(a)}
+                  </div>
+                </article>
+              )
+            })}
           </section>
         ) : (
           <Table
@@ -424,7 +656,7 @@ export function Accounts() {
             pagination={false}
             scroll={{ x: 760 }}
             columns={[
-              { title: '账号', render: (_, a) => title(a) },
+              { title: '账号', render: (_, a) => title(a, { showStar: true }) },
               {
                 title: '登录名 / SSH 指纹',
                 render: (_, a) => (
@@ -438,9 +670,7 @@ export function Accounts() {
               },
               {
                 title: '更新日期',
-                render: (_, a) => (
-                  <span className="data">{new Date(a.updatedAt).toLocaleDateString('sv-SE')}</span>
-                ),
+                render: (_, a) => <span className="data">{formatDate(a.updatedAt)}</span>,
               },
               {
                 title: '操作',
@@ -457,7 +687,10 @@ export function Accounts() {
           current={current}
           pageSize={pageSize}
           total={visible.length}
-          onChange={setPage}
+          onChange={(next) => {
+            setPage(next)
+            window.scrollTo?.({ top: 0, behavior: 'smooth' })
+          }}
         />
       </main>
 
@@ -473,7 +706,7 @@ export function Accounts() {
           id={detail}
           historyOpen={historyOpen}
           star={star}
-          starPending={toggle.isPending}
+          starPending={toggle.isPending && toggle.variables?.id === detail}
           key={detail}
           providers={providers}
           saved={() => updated(detail)}
@@ -518,12 +751,14 @@ export function Accounts() {
           initial={provider && counts.has(provider) ? provider : undefined}
           close={() => setAdding('closing')}
           afterClose={() => setAdding(null)}
-          saved={() => {
+          saved={(createdKind) => {
             setAdding('closing')
             if (isSsh) resetFilters()
             else showAll()
             setSort('recent')
-            void message.success('账号已添加')
+            void message.success(
+              createdKind === VaultAccountKind.SshKey ? 'SSH 密钥已添加' : '账号已添加',
+            )
             void client.invalidateQueries({ queryKey: listKey })
           }}
         />

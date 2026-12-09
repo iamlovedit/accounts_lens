@@ -1,6 +1,5 @@
-import { passkeyUnlock, usePasskeysEnabled } from '@/lib/api/passkeys'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { App, Button, Form, Input, Modal, Space, Spin } from 'antd'
+import { App, Button, Form, Input, Modal, Spin } from 'antd'
 import { useMutation } from '@tanstack/react-query'
 import { SectionLabel } from '@/components/Brand'
 import { QueryError } from '@/components/QueryError'
@@ -16,12 +15,16 @@ import {
   type Credential,
   type Version,
 } from '@/lib/api/accounts'
+import { passkeyUnlock, usePasskeysEnabled } from '@/lib/api/passkeys'
 import { TotpCode } from '@/features/accounts/TotpCode'
 import { kindLabel } from '@/features/accounts/versions'
+import { useVaultUnlockStore } from '@/stores/vaultUnlock'
 
 export type CredentialAction =
-  | { type: 'show' | 'public' | 'purge' | 'copy'; version: Version }
+  | { type: 'show' | 'public' | 'purge' | 'copy' | 'copyPublic'; version: Version }
   | { type: 'code' }
+
+const REVEAL_SECONDS = 30
 
 export function CredentialDialog({
   id,
@@ -34,27 +37,31 @@ export function CredentialDialog({
   action: CredentialAction
   close: () => void
   purged?: () => void
-  copied?: (versionId: string) => void
+  copied?: (key: string, label: string) => void
 }) {
   const passkeys = usePasskeysEnabled()
   const { message } = App.useApp()
+  const markUnlocked = useVaultUnlockStore((state) => state.markUnlocked)
+  const clearUnlock = useVaultUnlockStore((state) => state.clearUnlock)
   const { type } = action
   const deleting = type === 'purge'
   const generating = type === 'code'
+  const copying = type === 'copy' || type === 'copyPublic'
   const sshLabel =
     !generating && !deleting && action.version.kind === CredentialKind.SshKeyPair
-      ? type === 'public'
+      ? type === 'public' || type === 'copyPublic'
         ? '公钥'
         : '私钥'
       : undefined
   const [showProgress, setShowProgress] = useState(false)
   useEffect(() => {
-    if (type !== 'copy') return
+    if (!copying) return
     const timer = window.setTimeout(() => setShowProgress(true), 350)
     return () => window.clearTimeout(timer)
-  }, [type])
+  }, [copying])
   const [locked, setLocked] = useState(false)
   const [value, setValue] = useState<Credential | null>(null)
+  const [revealRemaining, setRevealRemaining] = useState(REVEAL_SECONDS)
   const [code, setCode] = useState<{
     code: string
     expiresAt: number
@@ -74,9 +81,10 @@ export function CredentialDialog({
         if (locked) {
           const password = form.getFieldValue('password')
           form.resetFields()
-          if (method === 'passkey') await passkeyUnlock(signal)
-          else await unlock(password, signal)
+          const unlocked =
+            method === 'passkey' ? await passkeyUnlock(signal) : await unlock(password, signal)
           if (signal.aborted) return
+          markUnlocked(unlocked?.expiresAt)
           setLocked(false)
         }
         if (type === 'code') {
@@ -102,10 +110,10 @@ export function CredentialDialog({
           await purge(id, action.version.id, key.current, signal)
           if (!signal.aborted) purged?.()
         } else {
-          const read = type === 'public' ? getSshPublicKey : reveal
+          const read = type === 'public' || type === 'copyPublic' ? getSshPublicKey : reveal
           const result = await read(id, action.version.id, signal)
           if (signal.aborted || document.hidden) return
-          if (type === 'copy') {
+          if (copying) {
             if (typeof result.value !== 'string' || result.kind !== action.version.kind)
               throw new AppError('protocol', '凭据响应格式异常，请重试')
             try {
@@ -117,10 +125,16 @@ export function CredentialDialog({
               return
             }
             if (!signal.aborted && !document.hidden) {
-              copied?.(action.version.id)
+              const targetKey =
+                type === 'copyPublic' ? action.version.id + ':public' : action.version.id
+              const targetLabel = sshLabel ?? kindLabel[action.version.kind]
+              copied?.(targetKey, targetLabel)
               close()
             }
-          } else setValue(result)
+          } else {
+            setRevealRemaining(REVEAL_SECONDS)
+            setValue(result)
+          }
         }
       } catch (error) {
         if (signal.aborted) return
@@ -138,6 +152,13 @@ export function CredentialDialog({
     setCode(null)
     request.mutate()
   }
+  function handleCancel() {
+    active.current?.abort()
+    close()
+  }
+  useEffect(() => {
+    if (locked) clearUnlock()
+  }, [locked, clearUnlock])
   useEffect(() => {
     const controller = new AbortController()
     active.current = controller
@@ -160,17 +181,26 @@ export function CredentialDialog({
   }, [deleting])
   useEffect(() => {
     if (!value) return
-    const timer = window.setTimeout(() => dismiss(), 30000)
-    return () => window.clearTimeout(timer)
+    const deadline = Date.now() + REVEAL_SECONDS * 1000
+    const timer = window.setTimeout(() => dismiss(), REVEAL_SECONDS * 1000)
+    const interval = window.setInterval(() => {
+      setRevealRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))
+    }, 500)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearInterval(interval)
+    }
   }, [value])
-  if (type === 'copy' && !showProgress && !locked && !request.isError) return null
+  if (copying && !showProgress && !locked && !request.isError) return null
+  const copyText = value ? (value.totp?.secret ?? value.value) : undefined
+  const copyLabel = value ? (value.totp ? '设置密钥' : (sshLabel ?? kindLabel[value.kind])) : ''
   return (
     <Modal
       open
       title={
         type === 'code'
           ? '动态验证码'
-          : (deleting ? '清除' : type === 'copy' ? '复制' : '查看') +
+          : (deleting ? '清除' : copying ? '复制' : '查看') +
             (sshLabel ?? kindLabel[action.version.kind]) +
             ' · 第 ' +
             action.version.revision +
@@ -178,10 +208,7 @@ export function CredentialDialog({
       }
       width={generating ? 380 : undefined}
       footer={null}
-      onCancel={() => {
-        active.current?.abort()
-        close()
-      }}
+      onCancel={handleCancel}
     >
       {request.error && <QueryError error={request.error} />}
       {deleting && <p>仅清除此旧版本，当前凭据不受影响。清除后无法从账号历史恢复。</p>}
@@ -194,11 +221,12 @@ export function CredentialDialog({
         >
           <p>验证通过后，当前会话解锁 5 分钟。</p>
           {passkeys && (
-            <Form.Item>
+            <>
               <Button block danger={deleting} onClick={() => request.mutate('passkey')}>
                 {deleting ? '使用通行密钥验证并清除' : '使用通行密钥解锁'}
               </Button>
-            </Form.Item>
+              <div className="or-divider">或使用密码</div>
+            </>
           )}
           <Form.Item
             name="password"
@@ -207,55 +235,88 @@ export function CredentialDialog({
           >
             <Input.Password autoComplete="current-password" autoFocus />
           </Form.Item>
-          <Button type="primary" danger={deleting} loading={request.isPending} htmlType="submit">
-            {deleting
-              ? '验证并清除'
-              : generating
-                ? '验证并生成'
-                : type === 'copy'
-                  ? '验证并复制'
-                  : '验证并查看'}
-          </Button>
+          <div className="modal-footer-actions">
+            <Button disabled={false} onClick={handleCancel}>
+              取消
+            </Button>
+            <Button type="primary" danger={deleting} loading={request.isPending} htmlType="submit">
+              {deleting
+                ? '验证并清除'
+                : generating
+                  ? '验证并生成'
+                  : copying
+                    ? '验证并复制'
+                    : '验证并查看'}
+            </Button>
+          </div>
         </Form>
       ) : deleting ? (
-        <Button danger type="primary" loading={request.isPending} onClick={() => request.mutate()}>
-          确认清除
-        </Button>
+        <div className="modal-footer-actions">
+          <Button disabled={request.isPending} onClick={handleCancel}>
+            取消
+          </Button>
+          <Button
+            danger
+            type="primary"
+            loading={request.isPending}
+            onClick={() => request.mutate()}
+          >
+            确认清除
+          </Button>
+        </div>
       ) : code ? (
         <TotpCode key={code.expiresAt} {...code} refresh={refresh} />
       ) : value ? (
         <div>
-          <SectionLabel>{sshLabel ?? '明文'}</SectionLabel>
-          <pre className="credential-value">{value.totp?.secret ?? value.value}</pre>
+          <SectionLabel>{value.totp ? '设置密钥' : (sshLabel ?? '明文')}</SectionLabel>
+          <pre className="credential-value">{copyText}</pre>
           {value.totp && (
             <p className="params">
               {value.totp.algorithm.toUpperCase()} · {value.totp.digits} 位 ·{' '}
               {value.totp.periodSeconds} 秒
             </p>
           )}
-          <p className="reveal-note">30 秒后自动隐藏。切换到其他标签页也会隐藏。</p>
-          <Space>
-            {value.value && (
+          <div className="reveal-countdown" aria-hidden>
+            <div
+              className={'reveal-countdown-bar' + (revealRemaining <= 5 ? ' warning' : '')}
+              style={{ width: `${(revealRemaining / REVEAL_SECONDS) * 100}%` }}
+            />
+          </div>
+          <p className="reveal-note">
+            还剩 {revealRemaining} 秒自动隐藏。切换到其他标签页也会立即隐藏。
+          </p>
+          <div className="modal-footer-actions">
+            {copyText && (
               <Button
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(value.value!)
-                    void message.success('已复制' + (sshLabel ?? kindLabel[value.kind]))
+                    await navigator.clipboard.writeText(copyText)
+                    void message.success('已复制' + copyLabel)
                   } catch {
                     void message.error('复制失败，请选中文本手动复制')
                   }
                 }}
               >
-                复制{sshLabel ?? kindLabel[value.kind]}
+                复制{copyLabel}
               </Button>
             )}
-            <Button onClick={close}>立即隐藏</Button>
-          </Space>
+            <Button type="primary" onClick={close}>
+              立即隐藏
+            </Button>
+          </div>
         </div>
       ) : request.isError ? (
-        <Button onClick={() => request.mutate()}>重试</Button>
+        <div className="modal-footer-actions">
+          <Button onClick={handleCancel}>关闭</Button>
+          <Button type="primary" onClick={() => request.mutate()}>
+            重试
+          </Button>
+        </div>
       ) : (
-        <Spin />
+        <div className="credential-loading" role="status">
+          <Spin />
+          <span>{generating ? '正在生成验证码…' : '正在读取凭据…'}</span>
+        </div>
       )}
     </Modal>
   )

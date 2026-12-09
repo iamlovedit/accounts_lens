@@ -14,11 +14,13 @@ import {
 } from 'antd'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { TotpField } from '@/features/accounts/TotpField'
+import { Logo } from '@/features/accounts/AccountControls'
 import { VaultAccountKind } from '@/generated/enums.generated'
-import { SectionLabel } from '@/components/Brand'
+import { Icon, SectionLabel } from '@/components/Brand'
 import { QueryError } from '@/components/QueryError'
 import { AppError } from '@/lib/api/app-error'
 import { ErrorCode } from '@/generated/error-codes.generated'
+import { generateStrongPassword } from '@/lib/security/password'
 import {
   updateAccount,
   type Account,
@@ -49,6 +51,8 @@ function metadata(account: Account, values: FormValues) {
 function CredentialRow({
   label,
   status,
+  replaceStatus,
+  replacePending = true,
   action,
   mode,
   removable,
@@ -57,20 +61,23 @@ function CredentialRow({
 }: {
   label: string
   status: string
+  replaceStatus?: string
+  replacePending?: boolean
   action: string
   mode: Mode
   removable?: boolean
   onChange: (mode: Mode) => void
   children: ReactNode
 }) {
+  const statusTone = mode === 'replace' && !replacePending ? 'keep' : mode
+  const statusText =
+    mode === 'keep' ? status : mode === 'remove' ? '待移除' : (replaceStatus ?? '待' + action)
   return (
     <section className="credential-row" aria-label={label}>
       <div className="credential-summary">
         <div className="credential-info">
           <span className="credential-label">{label}</span>
-          <div className={'credential-status ' + mode}>
-            {mode === 'keep' ? status : mode === 'remove' ? '待移除' : '待' + action}
-          </div>
+          <div className={'credential-status ' + statusTone}>{statusText}</div>
         </div>
         {mode === 'keep' ? (
           <>
@@ -129,7 +136,7 @@ export function AccountDrawer({
   open?: boolean
   close: () => void
   afterClose?: () => void
-  saved: () => void
+  saved: (kind: VaultAccountKind) => void
 }) {
   const form = useRef<FormInstance<FormValues>>(null)
   const formId = useId()
@@ -206,7 +213,7 @@ export function AccountDrawer({
     },
     gcTime: 0,
     meta: { errorPresentation: 'local' },
-    onSuccess: saved,
+    onSuccess: () => saved(kind),
   })
   const changed = () => {
     key.current = null
@@ -258,7 +265,7 @@ export function AccountDrawer({
   )
   const noteField = (
     <Form.Item label="备注（选填）" name="note">
-      <Input.TextArea rows={3} maxLength={1000} />
+      <Input.TextArea rows={3} maxLength={1000} showCount />
     </Form.Item>
   )
   const sshFields = (
@@ -301,10 +308,38 @@ export function AccountDrawer({
       name="password"
       preserve={false}
       rules={[{ required: !!account, message: '请输入新密码' }]}
+      extra={
+        <Button
+          type="link"
+          size="small"
+          style={{ paddingInline: 0 }}
+          icon={<Icon name="sparkles" />}
+          onClick={() => {
+            changed()
+            form.current?.setFieldValue('password', generateStrongPassword(20))
+            void form.current?.validateFields(['password']).catch(() => undefined)
+          }}
+        >
+          生成随机强密码
+        </Button>
+      }
     >
       <Input.Password maxLength={4096} autoComplete="new-password" />
     </Form.Item>
   )
+  const platformOptions = providers.map((value) => {
+    const name = platformName(value)
+    return {
+      value,
+      searchText: `${value} ${name}`.toLowerCase(),
+      label: (
+        <span className="platform-option">
+          <Logo platform={value} />
+          <span>{name}</span>
+        </span>
+      ),
+    }
+  })
   return (
     <>
       <Drawer
@@ -398,7 +433,7 @@ export function AccountDrawer({
                 changed()
                 if (account) {
                   setBasic(metadata(account, values))
-                  setHasLogin(Boolean(values.loginName))
+                  setHasLogin(Boolean(values.loginName?.trim()))
                 }
               }}
               onFinish={finish}
@@ -447,7 +482,7 @@ export function AccountDrawer({
               )}
               {!isSsh && (
                 <Form.Item
-                  label={account ? '所属平台' : '账号类型'}
+                  label="所属平台"
                   name="provider"
                   preserve={false}
                   normalize={(value: string) => value.toLowerCase()}
@@ -462,7 +497,10 @@ export function AccountDrawer({
                 >
                   <AutoComplete
                     placeholder="选择平台或输入自定义代码"
-                    options={providers.map((value) => ({ value, label: platformName(value) }))}
+                    options={platformOptions}
+                    filterOption={(input, option) =>
+                      !input || Boolean(option?.searchText.includes(input.trim().toLowerCase()))
+                    }
                   />
                 </Form.Item>
               )}
@@ -493,6 +531,8 @@ export function AccountDrawer({
                     <CredentialRow
                       label="登录名"
                       status={account.maskedLoginName ?? '已设置'}
+                      replaceStatus={hasLogin ? '待修改' : '待输入（留空沿用）'}
+                      replacePending={hasLogin}
                       action="修改"
                       mode={loginMode}
                       onChange={(m) => {

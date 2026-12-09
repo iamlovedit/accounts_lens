@@ -2,6 +2,8 @@ services:
   accounts-lens:
     image: ${ACCOUNTS_LENS_IMAGE:-ghcr.io/iamlovedit/accounts_lens}
     restart: unless-stopped
+    volumes:
+      - app-data:/app/data
     env_file:
       - path: ./app.env
         required: false
@@ -50,5 +52,6 @@ services:
       start_period: 60s
 
 volumes:
+  app-data:
   postgres-data:
   redis-data:

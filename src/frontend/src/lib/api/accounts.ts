@@ -120,12 +120,12 @@ export function history(
   )
 }
 export function unlock(password: string, signal: AbortSignal) {
-  return apiRequest(path + '/unlock', {
+  return apiRequest<{ expiresAt?: string }>(path + '/unlock', {
     method: 'POST',
     json: { password },
     signal,
     cache: 'no-store',
-    response: 'void',
+    response: 'optional',
   })
 }
 export function reveal(id: string, version: string, signal: AbortSignal) {

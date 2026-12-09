@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
@@ -17,6 +18,7 @@ import { LoginTotpSettings } from '@/features/auth/LoginTotpSettings'
 import { PasskeySettings } from '@/features/auth/PasskeySettings'
 import { PasswordSettings } from '@/features/auth/PasswordSettings'
 import type { LoginMethod, UserRole } from '@/generated/enums.generated'
+import { formatDateTime, formatRelativeTime } from '@/lib/format/datetime'
 import {
   getProfile,
   listSessions,
@@ -34,10 +36,14 @@ const methods: Record<LoginMethod, string> = {
   password: '密码',
   passkey: '通行密钥',
 }
-const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' })
 
-function LocalTime({ value }: { value: string }) {
-  return <time dateTime={value}>{dateTime.format(new Date(value))}</time>
+function LocalTime({ value, relative = false }: { value: string; relative?: boolean }) {
+  const full = formatDateTime(value)
+  return (
+    <time dateTime={value} title={relative ? full : undefined}>
+      {relative ? formatRelativeTime(value) : full}
+    </time>
+  )
 }
 
 const activeSessionsKey = (userId: string) => ['active-sessions', userId]
@@ -48,7 +54,7 @@ function ActiveSessions({ userId }: { userId: string }) {
   const sessions = useQuery({
     queryKey,
     queryFn: ({ signal }) => listSessions(signal),
-    gcTime: 0,
+    staleTime: 30_000,
     meta: { errorPresentation: 'local' },
   })
   const hasOtherSessions = sessions.data?.some((session) => !session.isCurrent) ?? false
@@ -143,7 +149,7 @@ function ActiveSessions({ userId }: { userId: string }) {
             const deviceName = device ?? '未知设备'
             const browserName = browser ?? '未知浏览器'
             return (
-              <li key={id}>
+              <li key={id} className={isCurrent ? 'profile-session-current' : undefined}>
                 <div className="profile-session-info">
                   <div className="profile-session-method">
                     <strong>{deviceName}</strong>
@@ -153,7 +159,7 @@ function ActiveSessions({ userId }: { userId: string }) {
                     {browserName} · {method ? methods[method] + '登录' : '登录方式未知'}
                   </small>
                   <small>
-                    最近活跃 {lastActiveAt ? <LocalTime value={lastActiveAt} /> : '未知'}
+                    最近活跃 {lastActiveAt ? <LocalTime value={lastActiveAt} relative /> : '未知'}
                   </small>
                   <small>
                     登录于 <LocalTime value={createdAt} />
@@ -161,7 +167,9 @@ function ActiveSessions({ userId }: { userId: string }) {
                   <small>
                     有效至 <LocalTime value={expiresAt} />
                   </small>
-                  <small>来源网段 {sourceNetwork ?? '未知'}</small>
+                  <small>
+                    来源网段 <span className="data">{sourceNetwork ?? '未知'}</span>
+                  </small>
                 </div>
                 {!isCurrent && (
                   <Popconfirm
@@ -223,9 +231,10 @@ function LoginHistory({ logins }: { logins: Profile['recentLogins'] }) {
               <LocalTime value={occurredAt} />
             </span>
             <span className="profile-login-network">
-              <span className="profile-activity-note">来源网段</span> {sourceNetwork ?? '未知'}
+              <span className="profile-activity-note">来源网段</span>{' '}
+              <span className="data">{sourceNetwork ?? '未知'}</span>
             </span>
-            <Tag color={method ? 'success' : 'default'}>
+            <Tag color={method === 'passkey' ? 'success' : 'default'}>
               {method ? methods[method] : '方式未知'}
             </Tag>
           </li>
@@ -237,6 +246,14 @@ function LoginHistory({ logins }: { logins: Profile['recentLogins'] }) {
 
 function ProfileTabs({ userId, open }: { userId: string; open: boolean }) {
   const client = useQueryClient()
+  useEffect(
+    () => () => {
+      client.removeQueries({ queryKey: activeSessionsKey(userId) })
+      client.removeQueries({ queryKey: ['login-totp', userId] })
+      client.removeQueries({ queryKey: ['passkeys', 'mine'] })
+    },
+    [client, userId],
+  )
   const profile = useQuery({
     queryKey: ['profile', userId],
     queryFn: ({ signal }) => getProfile(signal),

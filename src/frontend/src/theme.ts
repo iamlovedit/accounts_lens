@@ -41,7 +41,7 @@ export const palettes: Record<ColorScheme, Palette> = {
     text: '#1b1d1a',
     muted: '#5a5e57',
     dim: '#6a6e66',
-    placeholder: '#8a8e86',
+    placeholder: '#71756d',
     accent: '#0b6e4f',
     accentHover: '#0e8560',
     accentActive: '#095a41',
