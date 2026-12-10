@@ -48,6 +48,9 @@ function Session({
     meta: { errorPresentation: 'local' },
   })
   useEffect(() => {
+    void import('@/features/accounts/Accounts').catch(() => undefined)
+  }, [])
+  useEffect(() => {
     if (user === undefined && identity.data !== undefined) {
       resetSessionExpiration(client)
       change(identity.data)

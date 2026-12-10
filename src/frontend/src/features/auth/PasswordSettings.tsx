@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Flex, Form, Input } from 'antd'
-import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter'
+import { Alert, Button, Flex, Form, Input, type InputRef } from 'antd'
+import { FormPasswordStrength } from '@/components/PasswordStrengthMeter'
 import { QueryError } from '@/components/QueryError'
 import { ErrorCode } from '@/generated/error-codes.generated'
+import { useAbortController } from '@/hooks/useAbortController'
 import { AppError } from '@/lib/api/app-error'
 import { changePassword, type ChangePasswordRequest } from '@/lib/api/auth'
 
@@ -69,16 +70,20 @@ function ChangePasswordForm({
   onSaved: (outcome: PasswordChangeOutcome) => void
 }) {
   const [form] = Form.useForm<ChangePasswordRequest>()
-  const watchedNewPassword = Form.useWatch('newPassword', form)
+  const currentPasswordInput = useRef<InputRef>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>()
-  const active = useRef<AbortController | null>(null)
-  useEffect(() => () => active.current?.abort(), [])
+  const request = useAbortController()
+
+  useEffect(() => {
+    if (error != null && !busy) {
+      currentPasswordInput.current?.focus()
+    }
+  }, [error, busy])
 
   async function submit(values: ChangePasswordRequest) {
-    if (active.current) return
-    const controller = new AbortController()
-    active.current = controller
+    const controller = request.start()
+    if (!controller) return
     setBusy(true)
     setError(undefined)
     try {
@@ -89,10 +94,11 @@ function ChangePasswordForm({
       if (error instanceof AppError && error.code === ErrorCode.SessionRevocationIncomplete) {
         onSaved({ status: 'revocation-incomplete' })
       } else {
+        form.setFieldValue('currentPassword', '')
         setError(error)
       }
     } finally {
-      active.current = null
+      request.finish(controller)
       if (!controller.signal.aborted) setBusy(false)
     }
   }
@@ -116,7 +122,7 @@ function ChangePasswordForm({
         label="当前密码"
         rules={[{ required: true, message: '请输入当前密码' }]}
       >
-        <Input.Password autoFocus autoComplete="current-password" />
+        <Input.Password ref={currentPasswordInput} autoFocus autoComplete="current-password" />
       </Form.Item>
       <Form.Item
         name="newPassword"
@@ -125,7 +131,7 @@ function ChangePasswordForm({
         extra={
           <>
             <div>{passwordHint}</div>
-            <PasswordStrengthMeter password={watchedNewPassword} />
+            <FormPasswordStrength form={form} name="newPassword" />
           </>
         }
         rules={[

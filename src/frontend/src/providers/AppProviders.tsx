@@ -5,6 +5,7 @@ import { App as AntdApp, ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { createQueryClient } from '@/lib/query/client'
 import type { QueryErrorHandlers } from '@/lib/query/client'
+import { SORT_STORAGE_KEY, usePreferencesStore, VIEW_STORAGE_KEY } from '@/stores/preferences'
 import {
   applyThemeToDocument,
   resolveColorScheme,
@@ -58,6 +59,7 @@ function isSystemDark(): boolean {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const mode = useThemeStore((state) => state.mode)
   const syncFromStorage = useThemeStore((state) => state.syncFromStorage)
+  const syncPreferences = usePreferencesStore((state) => state.syncFromStorage)
   const systemDark = useSyncExternalStore(subscribeToScheme, isSystemDark)
   const scheme = resolveColorScheme(mode, systemDark)
 
@@ -68,10 +70,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === THEME_STORAGE_KEY) syncFromStorage()
+      if (event.key === null || event.key === VIEW_STORAGE_KEY || event.key === SORT_STORAGE_KEY) {
+        syncPreferences()
+      }
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
-  }, [syncFromStorage])
+  }, [syncFromStorage, syncPreferences])
 
   return (
     <ConfigProvider locale={zhCN} button={{ autoInsertSpace: false }} theme={themes[scheme]}>

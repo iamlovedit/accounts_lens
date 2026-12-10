@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { updateAccount, type Account } from '@/lib/api/accounts'
+import { readStorage, removeStorage, writeStorage } from '@/lib/storage'
 
 function legacyIds(key: string): string[] {
   try {
-    const ids: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    const ids: unknown = JSON.parse(readStorage(key) ?? '[]')
     return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []
   } catch {
     return []
@@ -81,9 +82,9 @@ export function useStars(userId: string, rows: Account[] | undefined) {
           await client.invalidateQueries({ queryKey: ['account', row.id] })
         }
         pending.delete(row.id)
-        localStorage.setItem(storageKey, JSON.stringify([...pending]))
+        writeStorage(storageKey, JSON.stringify([...pending]))
       }
-      localStorage.removeItem(storageKey)
+      removeStorage(storageKey)
     },
     onSettled: refresh,
   })

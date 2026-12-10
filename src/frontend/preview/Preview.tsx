@@ -17,6 +17,7 @@ import '@/App.css'
 
 import { Brand, Icon as I, SectionLabel } from '@/components/Brand'
 import { iconUrl } from '@/components/icon-url'
+import { ThemeToggleButton } from '@/components/ThemeToggleButton'
 import { ThemeProvider } from '@/providers/AppProviders'
 const platforms = {
   Google: 'google-color',
@@ -67,15 +68,21 @@ function Login({ enter }: { enter: () => void }) {
         </div>
       </section>
       <section className="login-main">
+        <ThemeToggleButton className="floating-theme-toggle" />
         <div className="login-card">
           <div className="login-brand">
             <Brand />
           </div>
           <h1>欢迎回来</h1>
-          <p className="login-lead">登录你的 Accounts Lens</p>
+          <p className="login-lead">登录你的账号云</p>
           <Form layout="vertical" onFinish={enter} size="large">
-            <Form.Item label="用户名" htmlFor="demo-user">
-              <Input id="demo-user" prefix={<I name="user" />} value="young" readOnly />
+            <Form.Item label="邮箱" htmlFor="demo-user">
+              <Input
+                id="demo-user"
+                prefix={<I name="user" />}
+                value="young@example.test"
+                readOnly
+              />
             </Form.Item>
             <Form.Item label="密码" htmlFor="demo-pass">
               <Input.Password
@@ -134,28 +141,32 @@ function Accounts({ exit }: { exit: () => void }) {
     setMenu(false)
   }
   const nav = (s: string, icon: React.ReactNode) => (
-    <button key={s} aria-pressed={scope === s} onClick={() => choose(s)}>
+    <button type="button" key={s} aria-pressed={scope === s} onClick={() => choose(s)}>
       {icon}
-      {s}
+      <span className="truncate">{s}</span>
       <small>{rows.filter((a) => matches(a, s)).length}</small>
     </button>
   )
-  const side = (
+  const renderSide = (includeBrand: boolean) => (
     <>
-      <Brand />
-      <nav className="side-nav">
+      {includeBrand && <Brand />}
+      <nav className="side-nav" aria-label="账号分类">
         {nav('全部账号', <I name="grid-2x2" />)}
         {nav('星标账号', <I name="star" />)}
-        <SectionLabel>账号类型</SectionLabel>
+        <SectionLabel>所属平台</SectionLabel>
         {providers.map((p) => nav(p, <Logo platform={p} />))}
       </nav>
       <footer className="side-user">
         <span className="profile-trigger">
-          <b>Y</b>Young
+          <b aria-hidden>Y</b>
+          <span className="truncate">Young</span>
         </span>
-        <Tooltip title="退出登录">
-          <Button type="text" aria-label="退出登录" icon={<I name="log-out" />} onClick={exit} />
-        </Tooltip>
+        <div className="side-user-actions">
+          <ThemeToggleButton />
+          <Tooltip title="退出登录">
+            <Button type="text" aria-label="退出登录" icon={<I name="log-out" />} onClick={exit} />
+          </Tooltip>
+        </div>
       </footer>
     </>
   )
@@ -165,12 +176,12 @@ function Accounts({ exit }: { exit: () => void }) {
       aria-label={a.name + ' 星标'}
       aria-pressed={a.star}
       className={a.star ? 'gold' : 'muted'}
-      icon={a.star ? <span className="filled">★</span> : <I name="star" />}
+      icon={<I name={a.star ? 'star-filled' : 'star'} />}
       onClick={() => setRows(rows.map((r) => (r.id === a.id ? { ...r, star: !r.star } : r)))}
     />
   )
   const title = (a: Account) => (
-    <button className="identity" onClick={() => setDetail(a)}>
+    <button type="button" className="identity" onClick={() => setDetail(a)}>
       <Logo platform={a.platform} />
       <span>
         <strong>{a.name}</strong>
@@ -188,22 +199,23 @@ function Accounts({ exit }: { exit: () => void }) {
   )
   return (
     <div className="shell">
-      <aside className="sidebar">{side}</aside>
+      <aside className="sidebar">{renderSide(true)}</aside>
       <Drawer
         placement="left"
         size={280}
+        title={<Brand />}
         rootClassName="side-drawer"
         open={menu}
         onClose={() => setMenu(false)}
         styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column' } }}
       >
-        {side}
+        {renderSide(false)}
       </Drawer>
       <main className="content">
         <header className="page-header">
           <Button
             className="mobile"
-            aria-label="打开筛选"
+            aria-label="打开导航菜单"
             icon={<I name="menu" />}
             onClick={() => setMenu(true)}
           />
@@ -212,10 +224,11 @@ function Accounts({ exit }: { exit: () => void }) {
           <Button
             type="primary"
             className="add-account"
+            aria-label="添加账号"
             icon={<I name="plus" />}
             onClick={() => setAdding(true)}
           >
-            添加账号
+            <span className="add-account-text">添加账号</span>
           </Button>
         </header>
         <div className="tools">
@@ -259,14 +272,22 @@ function Accounts({ exit }: { exit: () => void }) {
         ) : view === '卡片' ? (
           <section className="cards">
             {visible.map((a) => (
-              <article key={a.id} className="account-card">
+              <article
+                key={a.id}
+                className="account-card"
+                onClick={(event) => {
+                  if ((event.target as HTMLElement).closest('button, a, [role="menu"]')) return
+                  if (window.getSelection?.()?.toString()) return
+                  setDetail(a)
+                }}
+              >
                 <div className="card-head">
                   {title(a)}
                   {star(a)}
                 </div>
                 <p className="card-login">
                   <I name="user" />
-                  {a.login}
+                  <span className="truncate">{a.login}</span>
                 </p>
                 <div className="card-foot">
                   <Status on={a.otp} />
@@ -281,6 +302,14 @@ function Accounts({ exit }: { exit: () => void }) {
             dataSource={visible}
             pagination={false}
             scroll={{ x: 760 }}
+            onRow={(a) => ({
+              className: 'table-row-clickable',
+              onClick: (event) => {
+                if ((event.target as HTMLElement).closest('button, a, [role="menu"]')) return
+                if (window.getSelection?.()?.toString()) return
+                setDetail(a)
+              },
+            })}
             columns={[
               { title: '账号', render: (_, a) => title(a) },
               { title: '登录名', dataIndex: 'login' },
@@ -337,7 +366,7 @@ function Accounts({ exit }: { exit: () => void }) {
             setAdding(false)
           }}
         >
-          <Form.Item name="platform" label="账号类型">
+          <Form.Item name="platform" label="所属平台">
             <Select options={providers.map((value) => ({ value }))} />
           </Form.Item>
           <Form.Item
@@ -350,9 +379,12 @@ function Accounts({ exit }: { exit: () => void }) {
           <Form.Item name="otp" label="模拟双重验证状态" valuePropName="checked">
             <Switch />
           </Form.Item>
-          <Button type="primary" htmlType="submit">
-            添加
-          </Button>
+          <div className="modal-footer-actions">
+            <Button onClick={() => setAdding(false)}>取消</Button>
+            <Button type="primary" htmlType="submit">
+              添加
+            </Button>
+          </div>
         </Form>
       </Modal>
     </div>

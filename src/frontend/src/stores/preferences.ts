@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { readStorage, writeStorage } from '@/lib/storage'
 
 export type AccountView = '卡片' | '表格'
 export type AccountSort = 'recent' | 'name'
@@ -7,29 +8,11 @@ export const VIEW_STORAGE_KEY = 'accounts-lens.view'
 export const SORT_STORAGE_KEY = 'accounts-lens.sort'
 
 function readView(): AccountView {
-  try {
-    const raw = globalThis.localStorage?.getItem(VIEW_STORAGE_KEY)
-    return raw === '表格' ? '表格' : '卡片'
-  } catch {
-    return '卡片'
-  }
+  return readStorage(VIEW_STORAGE_KEY) === '表格' ? '表格' : '卡片'
 }
 
 function readSort(): AccountSort {
-  try {
-    const raw = globalThis.localStorage?.getItem(SORT_STORAGE_KEY)
-    return raw === 'name' ? 'name' : 'recent'
-  } catch {
-    return 'recent'
-  }
-}
-
-function writeStorage(key: string, value: string) {
-  try {
-    globalThis.localStorage?.setItem(key, value)
-  } catch {
-    // Ignore storage errors in restricted environments.
-  }
+  return readStorage(SORT_STORAGE_KEY) === 'name' ? 'name' : 'recent'
 }
 
 interface PreferencesState {

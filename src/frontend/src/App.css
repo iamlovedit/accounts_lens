@@ -1,29 +1,29 @@
 /* Palette. Keep both schemes in sync with palettes in src/theme.ts. */
 :root {
-  color-scheme: light;
-  --bg: #f6f5f1;
-  --surface: #ffffff;
-  --raised: #f0efea;
-  --field: #ffffff;
-  --line: #e4e2da;
-  --line-strong: #cfccc2;
-  --text: #1b1d1a;
-  --muted: #5a5e57;
-  --dim: #6a6e66;
-  --accent: #0b6e4f;
-  --accent-hover: #0e8560;
-  --accent-ink: #ffffff;
-  --accent-soft: #e6f2ec;
-  --accent-soft-hover: #d8ebe1;
-  --accent-line: #b9dccb;
-  --warn: #a16207;
-  --error: #c0362c;
-  --info: #1d6fb8;
+  color-scheme: light dark;
+  --bg: light-dark(#f6f5f1, #0f1110);
+  --surface: light-dark(#ffffff, #171a18);
+  --raised: light-dark(#f0efea, #1f2321);
+  --field: light-dark(#ffffff, #121514);
+  --line: light-dark(#e4e2da, #272c29);
+  --line-strong: light-dark(#cfccc2, #3a403c);
+  --text: light-dark(#1b1d1a, #e8ebe6);
+  --muted: light-dark(#5a5e57, #a3aaa2);
+  --dim: light-dark(#6a6e66, #858c84);
+  --accent: light-dark(#0b6e4f, #4cc38a);
+  --accent-hover: light-dark(#0e8560, #6bd3a0);
+  --accent-ink: light-dark(#ffffff, #06231a);
+  --accent-soft: light-dark(#e6f2ec, #15291f);
+  --accent-soft-hover: light-dark(#d8ebe1, #1a3427);
+  --accent-line: light-dark(#b9dccb, #23493a);
+  --warn: light-dark(#a16207, #e0b252);
+  --error: light-dark(#c0362c, #ff7b72);
+  --info: light-dark(#1d6fb8, #79c0ff);
   /* CSS-only colours: no Ant Design token mirrors them. */
-  --star: #b07600;
-  --countdown-warning: #c2410c;
-  --claude-tile: #f7ece6;
-  --claude-tile-line: #ecd5c8;
+  --star: light-dark(#b07600, #e8b93c);
+  --countdown-warning: light-dark(#c2410c, #ff9b52);
+  --claude-tile: light-dark(#f7ece6, #2a1c15);
+  --claude-tile-line: light-dark(#ecd5c8, #4a2f22);
   --shadow-card: 0 1px 2px rgb(27 29 26 / 5%);
   --shadow-hover: 0 6px 18px rgb(27 29 26 / 8%);
   --radius: 8px;
@@ -35,58 +35,16 @@
     ui-monospace, SFMono-Regular, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'Liberation Mono',
     'PingFang SC', 'Microsoft YaHei', monospace;
 }
+:root[data-theme='light'] {
+  color-scheme: light;
+}
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0f1110;
-  --surface: #171a18;
-  --raised: #1f2321;
-  --field: #121514;
-  --line: #272c29;
-  --line-strong: #3a403c;
-  --text: #e8ebe6;
-  --muted: #a3aaa2;
-  --dim: #858c84;
-  --accent: #4cc38a;
-  --accent-hover: #6bd3a0;
-  --accent-ink: #06231a;
-  --accent-soft: #15291f;
-  --accent-soft-hover: #1a3427;
-  --accent-line: #23493a;
-  --warn: #e0b252;
-  --error: #ff7b72;
-  --info: #79c0ff;
-  --star: #e8b93c;
-  --countdown-warning: #ff9b52;
-  --claude-tile: #2a1c15;
-  --claude-tile-line: #4a2f22;
   --shadow-card: none;
   --shadow-hover: none;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    color-scheme: dark;
-    --bg: #0f1110;
-    --surface: #171a18;
-    --raised: #1f2321;
-    --field: #121514;
-    --line: #272c29;
-    --line-strong: #3a403c;
-    --text: #e8ebe6;
-    --muted: #a3aaa2;
-    --dim: #858c84;
-    --accent: #4cc38a;
-    --accent-hover: #6bd3a0;
-    --accent-ink: #06231a;
-    --accent-soft: #15291f;
-    --accent-soft-hover: #1a3427;
-    --accent-line: #23493a;
-    --warn: #e0b252;
-    --error: #ff7b72;
-    --info: #79c0ff;
-    --star: #e8b93c;
-    --countdown-warning: #ff9b52;
-    --claude-tile: #2a1c15;
-    --claude-tile-line: #4a2f22;
     --shadow-card: none;
     --shadow-hover: none;
   }
@@ -119,6 +77,22 @@ a:focus-visible {
   width: 1px;
   height: 1px;
   overflow: hidden;
+}
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 1100;
+  padding: 6px 14px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-link:focus-visible {
+  transform: translateY(0);
 }
 .truncate {
   min-width: 0;
@@ -564,6 +538,20 @@ a:focus-visible {
   height: 15px;
   color: var(--dim);
 }
+.card-note-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.card-note-preview .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+}
 .card-foot {
   align-items: center;
   min-height: 36px;
@@ -597,9 +585,20 @@ a:focus-visible {
   color: var(--star);
   flex: none;
 }
-.table-star-icon .icon {
+.table-star-icon .icon,
+.table-note-icon .icon {
   width: 14px;
   height: 14px;
+}
+.table-note-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--dim);
+  flex: none;
+}
+.table-credential {
+  display: block;
+  max-width: 240px;
 }
 .identity-title-row {
   display: flex;
@@ -678,6 +677,12 @@ button.status.on:hover {
 }
 .ant-table-tbody > tr:last-child > td {
   border-bottom: none;
+}
+.table-row-clickable {
+  cursor: pointer;
+}
+.table-row-clickable:hover .identity strong {
+  color: var(--accent);
 }
 .ant-empty {
   padding: 72px 0;
@@ -796,10 +801,16 @@ button.status.on:hover {
   color: var(--accent);
 }
 .login-main {
+  position: relative;
   display: grid;
   place-items: center;
   min-width: 0;
   padding: 48px 24px;
+}
+.floating-theme-toggle.ant-btn {
+  position: absolute;
+  top: 16px;
+  right: 16px;
 }
 .login-card {
   width: min(380px, 100%);
@@ -900,6 +911,7 @@ button.status.on:hover {
 .reveal-note {
   color: var(--muted);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .account-drawer {
   --account-drawer-width: 520px;
@@ -1039,8 +1051,15 @@ select:-moz-autofill {
   font-weight: 400;
   line-height: 1.5;
 }
-.account-browse,
-.account-browse .ant-tabs,
+.account-browse {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.account-browse .ant-tabs {
+  flex: 1;
+  min-height: 0;
+}
 .account-browse .ant-tabs-content,
 .account-browse .ant-tabs-body {
   height: 100%;
@@ -1145,6 +1164,16 @@ select:-moz-autofill {
   font: 600 12.5px/1.6 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
+.section-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 24px 0 10px;
+}
+.section-label-row .section-label {
+  margin: 0;
+}
 .account-note {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1212,6 +1241,7 @@ select:-moz-autofill {
 }
 .drawer-unlock-bar {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   padding: 8px 24px 0;
@@ -1291,12 +1321,14 @@ select:-moz-autofill {
   align-items: center;
   gap: 8px;
 }
-.password-label-row {
+.password-field-tools {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  gap: 8px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.password-field-tools .ant-btn {
+  padding-inline: 0;
 }
 .password-strength {
   display: flex;
@@ -1344,6 +1376,9 @@ select:-moz-autofill {
   color: var(--accent);
 }
 @media (max-width: 480px) {
+  .drawer-unlock-bar {
+    padding-inline: 16px;
+  }
   .account-scroll {
     padding-inline: 16px;
   }
@@ -1571,6 +1606,17 @@ p.profile-activity-note {
   }
   .tools .ant-select {
     margin-right: auto;
+    min-width: 0;
+    flex: 1 1 120px;
+    max-width: 148px;
+  }
+  .search-shortcut-key {
+    display: none;
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .search-shortcut-key {
+    display: none;
   }
 }
 @media (max-width: 620px) {
@@ -1582,6 +1628,9 @@ p.profile-activity-note {
   }
   .page-title {
     font-size: 19px;
+  }
+  .unlock-pill-label {
+    display: none;
   }
   /* The button keeps its accessible name through aria-label. */
   .add-account-text {
@@ -1659,5 +1708,15 @@ p.profile-activity-note {
   .account-actions-menu {
     /* The popup changes its position temporarily to measure alignment. */
     transition-duration: 0s !important;
+  }
+}
+
+/* Never print revealed credentials, TOTP codes, setup secrets or binding QR codes. */
+@media print {
+  .credential-value,
+  .totp-code,
+  .totp-qr-frame,
+  .secret-chunk {
+    visibility: hidden;
   }
 }

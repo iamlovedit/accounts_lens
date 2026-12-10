@@ -156,6 +156,7 @@ it('waits for the login TOTP before restoring the account route', async () => {
   fill('动态验证码', '123456')
   click('验证并登录')
   await screen.findByText('验证码错误或已使用')
+  expect(document.activeElement).toBe(screen.getByLabelText('动态验证码'))
   expect(screen.queryByRole('navigation')).toBeNull()
   fill('动态验证码', '012345')
   click('验证并登录')
@@ -375,6 +376,7 @@ it('deletes a website account after password confirmation and leaves the account
   click('验证并删除')
   await screen.findByText('本站登录密码错误')
   expect((screen.getByLabelText('本站登录密码') as HTMLInputElement).value).toBe('')
+  expect(document.activeElement).toBe(screen.getByLabelText('本站登录密码'))
   expect(
     within(screen.getByRole('main', { hidden: true })).getByText(account.displayName),
   ).toBeTruthy()
@@ -542,6 +544,7 @@ it('protects the current removal marker, unlocks one old version and confirms pu
   fireEvent.click(screen.getByRole('tab', { name: '历史版本' }))
   await screen.findByText('v1')
   expect(reads).toBe(0)
+  expect(screen.getByRole('button', { name: '复制密码 · 第 1 版' })).toBeTruthy()
   click('查看密码 · 第 1 版')
   await screen.findByLabelText('本站登录密码')
   fill('本站登录密码', 'test')
@@ -591,6 +594,7 @@ it('unlocks a saved TOTP in account details, copies leading zeroes and refreshes
       })
     }
     expect(path).toBe('/api/v1/accounts?page=1&pageSize=100')
+    expect(init.cache).toBe('no-store')
     return list([account])
   })
 
@@ -810,7 +814,14 @@ it('keeps password login available when the passkey chooser is cancelled', async
 
 it('resumes the pending TOTP request after a separate passkey unlock', async () => {
   const get = vi.fn()
-  get.mockResolvedValue(mockPasskeys(get))
+  const credential = mockPasskeys(get)
+  let resolvePasskey!: (value: unknown) => void
+  get.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolvePasskey = resolve
+      }),
+  )
   const account = { ...item, hasTotp: true, createdAt: item.updatedAt }
   let unlocked = false
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
@@ -843,7 +854,13 @@ it('resumes the pending TOTP request after a separate passkey unlock', async () 
   renderApp()
   fireEvent.click(await screen.findByText(item.displayName))
   fireEvent.click(await screen.findByRole('button', { name: '查看验证码' }))
-  fireEvent.click(await screen.findByRole('button', { name: '使用通行密钥解锁' }))
+  const passkeyButton = await screen.findByRole('button', { name: '使用通行密钥解锁' })
+  const passwordSubmit = screen.getByRole('button', { name: '验证并生成' })
+  fireEvent.click(passkeyButton)
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+  expect(passkeyButton.className).toContain('ant-btn-loading')
+  expect(passwordSubmit.className).not.toContain('ant-btn-loading')
+  await act(async () => resolvePasskey(credential))
   await screen.findByLabelText('001234')
   expect(get).toHaveBeenCalledTimes(1)
 })
@@ -868,6 +885,7 @@ it('accepts a grouped setup key after a failed image paste and submits standard 
   for (const label of ['算法', '位数', '周期（秒）'])
     expect(screen.queryByLabelText(label)).toBeNull()
   const input = screen.getByLabelText('2FA 设置密钥')
+  expect(document.activeElement).toBe(input)
   fireEvent.paste(input, {
     clipboardData: { files: [new File([], 'bad.png', { type: 'image/png' })] },
   })
@@ -913,6 +931,7 @@ it('undo clears credential inputs and closing a dirty drawer requires an explici
   const save = screen.getByRole('button', { name: '保存修改' }) as HTMLButtonElement
   expect(save.disabled).toBe(true)
   click('替换密码')
+  expect(document.activeElement).toBe(screen.getByLabelText('新密码'))
   fill('新密码', 'discarded-example')
   click('移除双重验证')
   expect(screen.getByText('待保存 2 项')).toBeTruthy()
@@ -1205,6 +1224,7 @@ it('copies revealed TOTP setup secrets and shows a live countdown', async () => 
   expect(screen.getByText(/还剩 \d+ 秒自动隐藏/)).toBeTruthy()
   click('复制设置密钥')
   await waitFor(() => expect(writeText).toHaveBeenCalledWith('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'))
+  await screen.findByRole('button', { name: '已复制设置密钥' })
 })
 
 it('quick-copies SSH public keys without unlock and private keys after unlock', async () => {
@@ -1299,6 +1319,8 @@ it('searches notes and SSH keywords, opens TOTP from card pill, focuses search v
 
   fill('搜索账号', '报销')
   expect(screen.getByText('主邮箱')).toBeTruthy()
+  expect(screen.getByText('备注：财务报销入口')).toBeTruthy()
+  expect(screen.getByText('1 / 2 个账号')).toBeTruthy()
   expect(screen.queryByText('工作笔记本')).toBeNull()
 
   fill('搜索账号', 'ssh')
@@ -1350,4 +1372,219 @@ it('accepts spaced login TOTP codes and generates strong passwords in the drawer
   click('生成随机强密码')
   const passwordInput = screen.getByLabelText<HTMLInputElement>('账号密码（选填）')
   expect(passwordInput.value).toHaveLength(20)
+  await screen.findByText(/密码强度：强/)
+})
+
+it('supports Escape to clear search, manual refresh, copying generated password, Ctrl+Enter submit and login theme toggle', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+  let listCalls = 0
+  let signedIn = false
+  const created: unknown[] = []
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    if (path.endsWith('/me')) return signedIn ? ok(user) : denied()
+    if (path.endsWith('/login')) {
+      signedIn = true
+      return ok(user)
+    }
+    if (path === '/api/v1/accounts' && init?.method === 'POST') {
+      created.push(JSON.parse(String(init.body)))
+      return ok({ id: 'new-1', revision: 1 })
+    }
+    listCalls++
+    return list([item])
+  })
+  renderApp()
+  await screen.findByRole('heading', { name: '欢迎回来' })
+  click('主题：跟随系统（点击切换）')
+  expect(document.documentElement.dataset.theme).toBe('light')
+  fill('邮箱', user.email)
+  fill('密码', 'test')
+  click('登录')
+
+  await screen.findByText(item.displayName)
+  expect(listCalls).toBe(1)
+
+  const search = screen.getByLabelText<HTMLInputElement>('搜索账号')
+  search.focus()
+  fill('搜索账号', '不存在')
+  expect(screen.queryByText(item.displayName)).toBeNull()
+  fireEvent.keyDown(search, { key: 'Escape' })
+  expect(search.value).toBe('')
+  expect(screen.getByText(item.displayName)).toBeTruthy()
+  fireEvent.keyDown(search, { key: 'Escape' })
+  expect(document.activeElement).not.toBe(search)
+
+  click('刷新')
+  await waitFor(() => expect(listCalls).toBe(2))
+
+  click('添加账号')
+  await screen.findByRole('dialog')
+  fill('所属平台', 'github')
+  fill('显示名称', '快捷键提交')
+  fill('登录名', 'dev@example.test')
+  click('生成随机强密码')
+  const generated = screen.getByLabelText<HTMLInputElement>('账号密码（选填）').value
+  expect(generated).toHaveLength(20)
+  fireEvent.click(await screen.findByRole('button', { name: '复制密码' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(generated))
+  await screen.findByRole('button', { name: '已复制密码' })
+
+  fireEvent.keyDown(screen.getByLabelText('显示名称'), { key: 'Enter', ctrlKey: true })
+  await waitFor(() => expect(created).toHaveLength(1))
+  expect(created[0]).toEqual(
+    expect.objectContaining({
+      provider: 'github',
+      displayName: '快捷键提交',
+      loginName: 'dev@example.test',
+      password: generated,
+    }),
+  )
+})
+
+it('opens or focuses search matches on Enter, copies account notes, and refocuses password after unlock failure', async () => {
+  const first = {
+    ...item,
+    id: 'one',
+    displayName: '工作邮箱',
+    hasPassword: true,
+    note: '内部财务报销入口',
+    createdAt: item.updatedAt,
+  }
+  const second = {
+    ...item,
+    id: 'two',
+    displayName: '备用邮箱',
+    note: '内部团队通知',
+    createdAt: item.updatedAt,
+  }
+  const version = {
+    id: 'pw-v1',
+    revision: 1,
+    kind: 'password',
+    change: 'added',
+    isCurrent: true,
+    changedAt: item.updatedAt,
+  }
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+  let unlocked = false
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    if (path.endsWith('/me')) return ok(user)
+    if (path.endsWith('/one')) return ok(first)
+    if (path.includes('/history')) return ok({ items: [version], totalCount: 1, pageSize: 8 })
+    if (path.endsWith('/unlock')) {
+      const { password } = JSON.parse(String(init?.body))
+      if (password !== 'right-pass') {
+        return Response.json(
+          { succeed: false, code: 'INVALID_CREDENTIALS', message: '本站登录密码错误' },
+          { status: 403 },
+        )
+      }
+      unlocked = true
+      return ok({ expiresAt: new Date(Date.now() + 300_000).toISOString() })
+    }
+    if (path.endsWith('/pw-v1/reveal')) {
+      return unlocked
+        ? ok({ kind: 'password', value: 'revealed-secret' })
+        : Response.json(
+            { succeed: false, code: 'VAULT_LOCKED', message: '请验证' },
+            { status: 403 },
+          )
+    }
+    return list([first, second])
+  })
+  const router = renderApp()
+  await screen.findByText('工作邮箱')
+
+  const search = screen.getByLabelText<HTMLInputElement>('搜索账号')
+  fill('搜索账号', '内部')
+  expect(screen.getByText('备注：内部财务报销入口')).toBeTruthy()
+  expect(screen.getByText('备注：内部团队通知')).toBeTruthy()
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(document.activeElement).toBe(screen.getByText('工作邮箱').closest('button'))
+
+  fill('搜索账号', '报销')
+  fireEvent.keyDown(search, { key: 'Enter' })
+  await screen.findByRole('button', { name: '复制备注' })
+  click('复制备注')
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('内部财务报销入口'))
+  await screen.findByRole('button', { name: '已复制备注' })
+  expect(screen.getByText('已复制备注', { selector: '[role="status"]' })).toBeTruthy()
+
+  click('查看密码 · 第 1 版')
+  await screen.findByLabelText('本站登录密码')
+  fill('本站登录密码', 'wrong-pass')
+  click('验证并查看')
+  await screen.findByText('本站登录密码错误')
+  expect(document.activeElement).toBe(screen.getByLabelText('本站登录密码'))
+
+  fill('本站登录密码', 'right-pass')
+  click('验证并查看')
+  await screen.findByText('revealed-secret')
+  const unlockPills = screen.getAllByLabelText(/凭据库已解锁，剩余/)
+  expect(unlockPills.length).toBeGreaterThan(0)
+  for (const pill of unlockPills) {
+    expect(pill.getAttribute('role')).toBeNull()
+  }
+  click('立即隐藏')
+  fireEvent.click(screen.getAllByRole('button', { name: '关闭' })[0])
+
+  fireEvent.click(screen.getByRole('radio', { name: '表格' }))
+  fireEvent.click(within(screen.getByRole('table')).getByText(first.maskedLoginName))
+  await screen.findByRole('button', { name: '复制备注' })
+  await act(() => router.navigate('/accounts/ssh'))
+  await waitFor(() => expect(screen.queryByRole('button', { name: '复制备注' })).toBeNull())
+  expect(screen.getByLabelText<HTMLInputElement>('搜索账号').placeholder).toBe(
+    '搜索名称、SSH 指纹或备注',
+  )
+})
+
+it('clears and refocuses password on invalid credentials and returns from an expired 2FA flow', async () => {
+  let loginCalls = 0
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (path.endsWith('/me')) return denied()
+    if (path.endsWith('/login')) {
+      loginCalls++
+      if (loginCalls === 1) {
+        return Response.json(
+          { succeed: false, code: 'INVALID_CREDENTIALS', message: '邮箱或密码错误' },
+          { status: 401 },
+        )
+      }
+      return Response.json(
+        { succeed: true, data: { challengeId: 'expired-challenge' } },
+        { status: 202 },
+      )
+    }
+    if (path.endsWith('/login/totp')) {
+      return Response.json(
+        { succeed: false, code: 'TOTP_FLOW_INVALID', message: '两步验证已过期，请重新登录' },
+        { status: 409 },
+      )
+    }
+    return list([])
+  })
+  renderApp()
+  await screen.findByRole('heading', { name: '欢迎回来' })
+  fill('邮箱', user.email)
+  fill('密码', 'wrong-pass')
+  click('登录')
+
+  await screen.findByText('邮箱或密码错误')
+  expect(screen.getByLabelText<HTMLInputElement>('邮箱').value).toBe(user.email)
+  expect(screen.getByLabelText<HTMLInputElement>('密码').value).toBe('')
+  expect(document.activeElement).toBe(screen.getByLabelText('密码'))
+
+  fill('密码', 'right-pass')
+  click('登录')
+  await screen.findByRole('heading', { name: '两步验证' })
+  fill('动态验证码', '123456')
+  click('验证并登录')
+
+  await screen.findByRole('heading', { name: '欢迎回来' })
+  expect(screen.getByText('两步验证已过期，请重新登录')).toBeTruthy()
+  expect(screen.getByLabelText<HTMLInputElement>('邮箱').value).toBe(user.email)
+  expect(screen.getByLabelText<HTMLInputElement>('密码').value).toBe('')
+  expect(document.activeElement).toBe(screen.getByLabelText('密码'))
 })

@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { App, Button, Progress, Spin, Tooltip } from 'antd'
 import { Icon } from '@/components/Brand'
+import { useTransientState } from '@/hooks/useTransientState'
+import { copyVisibleText } from '@/lib/clipboard'
 import { splitTotpCode } from '@/lib/format/totp'
 
 export function TotpCode({
@@ -17,15 +19,11 @@ export function TotpCode({
   const { message } = App.useApp()
   const display = useRef<HTMLElement>(null)
   const [seconds, setSeconds] = useState(() => Math.ceil((expiresAt - Date.now()) / 1000))
-  const [copied, setCopied] = useState(false)
-  const resetCopy = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(resetCopy.current), [])
+  const [copied, markCopied] = useTransientState<boolean>(1500)
 
   function showCopied() {
     if (!display.current) return
-    setCopied(true)
-    window.clearTimeout(resetCopy.current)
-    resetCopy.current = window.setTimeout(() => setCopied(false), 1500)
+    markCopied(true)
   }
 
   const renew = useEffectEvent(refresh)
@@ -47,29 +45,11 @@ export function TotpCode({
 
   async function copy() {
     if (Date.now() >= expiresAt) return
-
-    if (navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(code)
-        showCopied()
-        return
-      } catch {
-        // Clipboard access may be unavailable on a local HTTP origin.
-      }
-    }
-
-    const selection = window.getSelection()
-    if (Date.now() >= expiresAt || !display.current || !selection) return
-    const range = document.createRange()
-    range.selectNodeContents(display.current)
-    selection.removeAllRanges()
-    selection.addRange(range)
-    if (document.execCommand?.('copy')) {
-      selection.removeAllRanges()
-      showCopied()
-    } else {
-      void message.warning('已选中验证码，请手动复制')
-    }
+    const result = await copyVisibleText(code, display.current)
+    if (Date.now() >= expiresAt) return
+    if (result === 'copied') showCopied()
+    else if (result === 'selected') void message.warning('已选中验证码，请手动复制')
+    else void message.error('复制失败，请手动复制验证码')
   }
 
   if (seconds <= 0) return <Spin aria-label="正在刷新验证码" />

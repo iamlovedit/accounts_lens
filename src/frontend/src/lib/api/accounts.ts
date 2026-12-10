@@ -41,18 +41,19 @@ export async function listAccounts(signal: AbortSignal) {
   for (let page = 1; ; page++) {
     const result = await apiRequest<{ items: Account[]; hasNextPage: boolean }>(
       path + '?page=' + page + '&pageSize=100',
-      { signal },
+      { signal, cache: 'no-store' },
     )
     for (const item of result.items) accounts.set(item.id, item)
     if (!result.hasNextPage) return [...accounts.values()]
   }
 }
 export function getAccount(id: string, signal: AbortSignal) {
-  return apiRequest<Account>(path + '/' + encodeURIComponent(id), { signal })
+  return apiRequest<Account>(path + '/' + encodeURIComponent(id), { signal, cache: 'no-store' })
 }
 export function createAccount(json: NewAccount, key: string) {
   return apiRequest<{ id: string; revision: number }>(path, {
     method: 'POST',
+    cache: 'no-store',
     headers: { 'Idempotency-Key': key },
     json,
   })
@@ -89,6 +90,7 @@ export function accountPath(id: string) {
 export function updateAccount(id: string, json: AccountChanges, key: string) {
   return apiRequest<{ id: string; revision: number }>(accountPath(id), {
     method: 'PATCH',
+    cache: 'no-store',
     json,
     headers: { 'Idempotency-Key': key },
   })
@@ -116,7 +118,7 @@ export function history(
   if (kind) params.set('kind', kind)
   return apiRequest<{ items: Version[]; totalCount: number; pageSize: number }>(
     accountPath(id) + '/history?' + params,
-    { signal },
+    { signal, cache: 'no-store' },
   )
 }
 export function unlock(password: string, signal: AbortSignal) {
@@ -153,6 +155,7 @@ export function getTotpCode(id: string, signal: AbortSignal) {
 export function purge(id: string, version: string, key: string, signal: AbortSignal) {
   return apiRequest(accountPath(id) + '/history/' + encodeURIComponent(version), {
     method: 'DELETE',
+    cache: 'no-store',
     signal,
     headers: { 'Idempotency-Key': key },
     response: 'void',

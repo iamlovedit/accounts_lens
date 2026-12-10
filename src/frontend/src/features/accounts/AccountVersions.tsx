@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Button, Tag, Tooltip } from 'antd'
+import { App, Button, Tag, Tooltip } from 'antd'
 import { Icon, SectionLabel } from '@/components/Brand'
 import type { Account, Version } from '@/lib/api/accounts'
+import { copyVisibleText } from '@/lib/clipboard'
 import { CredentialKind as Kind, VaultAccountKind } from '@/generated/enums.generated'
 import { formatDateTime, splitDateTime } from '@/lib/format/datetime'
 import { AccountActions } from '@/features/accounts/AccountControls'
@@ -90,13 +91,14 @@ function viewButtons(
   {
     copied,
     copying,
-    withSshCopy = false,
-  }: { copied?: string; copying?: string; withSshCopy?: boolean } = {},
+    withVersionCopy = false,
+  }: { copied?: string; copying?: string; withVersionCopy?: boolean } = {},
 ) {
   if (v.change === 'removed') return null
   const ssh = v.kind === Kind.SshKeyPair
+  const otp = v.kind === Kind.Totp
   const suffix = ' · 第 ' + v.revision + ' 版'
-  const copySuffix = withSshCopy ? suffix : ''
+  const copySuffix = withVersionCopy ? suffix : ''
   return (
     <>
       {ssh && (
@@ -124,10 +126,10 @@ function viewButtons(
       >
         {ssh ? '查看私钥' : '查看'}
       </Button>
-      {ssh && (
+      {(ssh || (withVersionCopy && !otp)) && (
         <CopyButton
           targetKey={v.id}
-          label={'私钥' + copySuffix}
+          label={(ssh ? '私钥' : kindLabel[v.kind]) + copySuffix}
           copied={copied}
           copying={copying}
           onClick={() => open({ type: 'copy', version: v })}
@@ -143,6 +145,7 @@ export function CurrentCredentials({
   open,
   copied,
   copying,
+  onCopied,
   expanded,
   toggleNote,
 }: {
@@ -151,9 +154,12 @@ export function CurrentCredentials({
   open: Open
   copied?: string
   copying?: string
+  onCopied: (key: string, label: string) => void
   expanded: boolean
   toggleNote: () => void
 }) {
+  const { message } = App.useApp()
+  const noteCopied = copied === 'note'
   const kinds =
     account.kind === VaultAccountKind.SshKey
       ? [Kind.SshKeyPair]
@@ -228,7 +234,25 @@ export function CurrentCredentials({
           )
         })}
       </div>
-      <SectionLabel>备注</SectionLabel>
+      <div className="section-label-row">
+        <SectionLabel>备注</SectionLabel>
+        {account.note && (
+          <Tooltip title={noteCopied ? '已复制备注' : '复制备注'}>
+            <Button
+              type="text"
+              size="small"
+              className={noteCopied ? 'copy-btn-copied' : undefined}
+              aria-label={noteCopied ? '已复制备注' : '复制备注'}
+              icon={<Icon name={noteCopied ? 'check' : 'copy'} />}
+              onClick={async () => {
+                const result = await copyVisibleText(account.note!)
+                if (result === 'copied') onCopied('note', '备注')
+                else void message.error('复制失败，请选中备注手动复制')
+              }}
+            />
+          </Tooltip>
+        )}
+      </div>
       <Note
         text={account.note || '未填写'}
         empty={!account.note}
@@ -280,7 +304,7 @@ export function HistoryRows({
                 </small>
               </div>
               <div className="version-actions">
-                {viewButtons(v, open, { copied, copying, withSshCopy: true })}
+                {viewButtons(v, open, { copied, copying, withVersionCopy: true })}
                 {!v.isCurrent && (
                   <AccountActions
                     name={label}

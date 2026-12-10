@@ -1,7 +1,8 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   type FormInstance,
   Alert,
+  App,
   Radio,
   AutoComplete,
   Button,
@@ -15,37 +16,64 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { TotpField } from '@/features/accounts/TotpField'
 import { Logo } from '@/features/accounts/AccountControls'
+import {
+  buildAccountChanges,
+  extractMetadataPatch,
+  type AccountFormValues,
+  type CredentialMode,
+  type MetadataPatch,
+} from '@/features/accounts/accountPatch'
 import { VaultAccountKind } from '@/generated/enums.generated'
 import { Icon, SectionLabel } from '@/components/Brand'
+import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter'
 import { QueryError } from '@/components/QueryError'
+import { useTransientState } from '@/hooks/useTransientState'
 import { AppError } from '@/lib/api/app-error'
+import { copyVisibleText } from '@/lib/clipboard'
 import { ErrorCode } from '@/generated/error-codes.generated'
 import { generateStrongPassword } from '@/lib/security/password'
-import {
-  updateAccount,
-  type Account,
-  type AccountChanges,
-  createAccount,
-  type SshKeyPair,
-  type WebsiteFields,
-} from '@/lib/api/accounts'
+import { updateAccount, type Account, createAccount } from '@/lib/api/accounts'
 import { platformName } from '@/features/accounts/platforms'
 
-type Mode = 'keep' | 'replace' | 'remove'
-type FormValues = Partial<WebsiteFields> & {
-  displayName: string
-  note?: string
-  sshKey?: SshKeyPair
-}
+function PasswordFieldTools({
+  form,
+  onGenerate,
+}: {
+  form: FormInstance<AccountFormValues>
+  onGenerate: () => void
+}) {
+  const { message } = App.useApp()
+  const password = Form.useWatch('password', form)
+  const [copied, markCopied] = useTransientState<boolean>(1600)
 
-function metadata(account: Account, values: FormValues) {
-  const patch: Pick<AccountChanges, 'displayName' | 'provider' | 'note'> = {}
-  if (values.displayName.trim() !== account.displayName)
-    patch.displayName = values.displayName.trim()
-  if (values.provider !== account.provider) patch.provider = values.provider
-  const note = values.note?.trim() ?? ''
-  if (note !== (account.note ?? '')) patch.note = note
-  return patch
+  async function copyPassword() {
+    if (!password) return
+    const result = await copyVisibleText(password)
+    if (result === 'copied') markCopied(true)
+    else void message.error('无法写入剪贴板，请显示密码后手动复制')
+  }
+
+  return (
+    <>
+      <div className="password-field-tools">
+        <Button type="link" size="small" icon={<Icon name="sparkles" />} onClick={onGenerate}>
+          生成随机强密码
+        </Button>
+        {password && (
+          <Button
+            type="link"
+            size="small"
+            className={copied ? 'copy-btn-copied' : undefined}
+            icon={<Icon name={copied ? 'check' : 'copy'} />}
+            onClick={() => void copyPassword()}
+          >
+            {copied ? '已复制密码' : '复制密码'}
+          </Button>
+        )}
+      </div>
+      <PasswordStrengthMeter password={password} />
+    </>
+  )
 }
 
 function CredentialRow({
@@ -64,9 +92,9 @@ function CredentialRow({
   replaceStatus?: string
   replacePending?: boolean
   action: string
-  mode: Mode
+  mode: CredentialMode
   removable?: boolean
-  onChange: (mode: Mode) => void
+  onChange: (mode: CredentialMode) => void
   children: ReactNode
 }) {
   const statusTone = mode === 'replace' && !replacePending ? 'keep' : mode
@@ -117,6 +145,54 @@ type BrowseView = {
   modalOpen: boolean
 }
 
+function EditorForm({
+  formId,
+  formRef,
+  disabled,
+  initialValues,
+  onKeyDown,
+  onValuesChange,
+  onFinish,
+  renderPasswordField,
+  children,
+}: {
+  formId: string
+  formRef: React.RefObject<FormInstance<AccountFormValues> | null>
+  disabled: boolean
+  initialValues: Partial<AccountFormValues>
+  onKeyDown: (
+    event: React.KeyboardEvent<HTMLFormElement>,
+    form: FormInstance<AccountFormValues>,
+  ) => void
+  onValuesChange: (changedValues: Partial<AccountFormValues>, values: AccountFormValues) => void
+  onFinish: () => void
+  renderPasswordField: (form: FormInstance<AccountFormValues>) => ReactNode
+  children: (passwordField: ReactNode) => ReactNode
+}) {
+  const [form] = Form.useForm<AccountFormValues>()
+  useEffect(() => {
+    formRef.current = form
+    return () => {
+      if (formRef.current === form) formRef.current = null
+    }
+  }, [form, formRef])
+  return (
+    <Form<AccountFormValues>
+      id={formId}
+      form={form}
+      layout="vertical"
+      disabled={disabled}
+      scrollToFirstError={{ focus: true }}
+      initialValues={initialValues}
+      onKeyDown={(event) => onKeyDown(event, form)}
+      onValuesChange={onValuesChange}
+      onFinish={onFinish}
+    >
+      {children(renderPasswordField(form))}
+    </Form>
+  )
+}
+
 export function AccountDrawer({
   browse,
   account,
@@ -138,17 +214,17 @@ export function AccountDrawer({
   afterClose?: () => void
   saved: (kind: VaultAccountKind) => void
 }) {
-  const form = useRef<FormInstance<FormValues>>(null)
+  const formRef = useRef<FormInstance<AccountFormValues> | null>(null)
   const formId = useId()
   const client = useQueryClient()
   const [newKind, setKind] = useState(initialKind)
   const kind = account?.kind ?? newKind
   const [replaceSsh, setReplaceSsh] = useState(false)
-  const [passwordMode, setPasswordMode] = useState<Mode>('keep')
-  const [otpMode, setOtpMode] = useState<Mode>('keep')
-  const [loginMode, setLoginMode] = useState<Mode>('keep')
+  const [passwordMode, setPasswordMode] = useState<CredentialMode>('keep')
+  const [otpMode, setOtpMode] = useState<CredentialMode>('keep')
+  const [loginMode, setLoginMode] = useState<CredentialMode>('keep')
   const [dialog, setDialog] = useState<'save' | 'discard' | null>(null)
-  const [basic, setBasic] = useState<ReturnType<typeof metadata>>({})
+  const [basic, setBasic] = useState<MetadataPatch>({})
   const [hasLogin, setHasLogin] = useState(false)
   const passwordAction = account?.hasPassword ? '替换' : '设置'
   const otpAction = account?.hasTotp ? '替换' : '配置'
@@ -166,30 +242,21 @@ export function AccountDrawer({
   ].filter((item): item is string => typeof item === 'string')
   const otp = otpMode === 'replace'
   const isSsh = kind === VaultAccountKind.SshKey
-  function changes(account: Account, values: FormValues): AccountChanges {
-    const patch: AccountChanges = {
-      expectedRevision: account.revision,
-      ...metadata(account, values),
-    }
-    if (isSsh) {
-      if (replaceSsh) patch.sshKey = values.sshKey
-      return patch
-    }
-    if (loginMode === 'replace' && values.loginName) patch.loginName = values.loginName
-    if (passwordMode !== 'keep')
-      patch.password = { value: passwordMode === 'remove' ? null : values.password! }
-    if (otpMode !== 'keep') patch.totp = { value: otpMode === 'remove' ? null : values.totp! }
-    return patch
-  }
   const key = useRef<string | null>(null)
   const submit = useMutation({
     mutationFn: () => {
-      if (!form.current) throw new Error('表单已关闭')
-      const values = form.current.getFieldsValue()
+      if (!formRef.current) throw new Error('表单已关闭')
+      const values = formRef.current.getFieldsValue()
       if (account)
         return updateAccount(
           account.id,
-          changes(account, values),
+          buildAccountChanges(account, values, {
+            isSsh,
+            replaceSsh,
+            loginMode,
+            passwordMode,
+            otpMode,
+          }),
           (key.current ??= crypto.randomUUID()),
         )
       const requestKey = (key.current ??= crypto.randomUUID())
@@ -276,7 +343,13 @@ export function AccountDrawer({
         preserve={false}
         rules={[{ required: true, whitespace: true, message: '请粘贴 SSH 公钥' }]}
       >
-        <Input.TextArea rows={2} maxLength={8192} spellCheck={false} autoComplete="off" />
+        <Input.TextArea
+          rows={2}
+          maxLength={8192}
+          spellCheck={false}
+          autoComplete="off"
+          autoFocus={!!account}
+        />
       </Form.Item>
       <Form.Item
         label="SSH 私钥"
@@ -298,33 +371,29 @@ export function AccountDrawer({
       <Input
         maxLength={320}
         autoComplete="off"
+        autoFocus={!!account}
         placeholder={account ? '留空沿用当前登录名' : undefined}
       />
     </Form.Item>
   )
-  const passwordField = (
+  const renderPasswordField = (form: FormInstance<AccountFormValues>) => (
     <Form.Item
       label={account ? '新密码' : '账号密码（选填）'}
       name="password"
       preserve={false}
       rules={[{ required: !!account, message: '请输入新密码' }]}
       extra={
-        <Button
-          type="link"
-          size="small"
-          style={{ paddingInline: 0 }}
-          icon={<Icon name="sparkles" />}
-          onClick={() => {
+        <PasswordFieldTools
+          form={form}
+          onGenerate={() => {
             changed()
-            form.current?.setFieldValue('password', generateStrongPassword(20))
-            void form.current?.validateFields(['password']).catch(() => undefined)
+            form.setFieldValue('password', generateStrongPassword(20))
+            void form.validateFields(['password']).catch(() => undefined)
           }}
-        >
-          生成随机强密码
-        </Button>
+        />
       }
     >
-      <Input.Password maxLength={4096} autoComplete="new-password" />
+      <Input.Password maxLength={4096} autoComplete="new-password" autoFocus={!!account} />
     </Form.Item>
   )
   const platformOptions = providers.map((value) => {
@@ -418,180 +487,190 @@ export function AccountDrawer({
                   : '仅更新本凭据库，旧凭据保留在历史版本中。'}
               </p>
             </Modal>
-            <Form<FormValues>
-              id={formId}
-              ref={form}
-              layout="vertical"
+            <EditorForm
+              formId={formId}
+              formRef={formRef}
               disabled={submit.isPending || !open}
-              scrollToFirstError={{ focus: true }}
               initialValues={{
                 provider: account?.provider ?? initial,
                 displayName: account?.displayName,
                 note: account?.note,
               }}
-              onValuesChange={(_, values: FormValues) => {
+              onKeyDown={(event, form) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                  if (submit.isPending || !open || dialog || (account && !summary.length)) return
+                  event.preventDefault()
+                  form.submit()
+                }
+              }}
+              onValuesChange={(_, values: AccountFormValues) => {
                 changed()
                 if (account) {
-                  setBasic(metadata(account, values))
+                  setBasic(extractMetadataPatch(account, values))
                   setHasLogin(Boolean(values.loginName?.trim()))
                 }
               }}
               onFinish={finish}
+              renderPasswordField={renderPasswordField}
             >
-              {conflict ? (
-                <Alert
-                  type="warning"
-                  title="账号已在其他位置更新，请重新打开编辑。"
-                  action={
-                    <Button
-                      onClick={() => {
-                        void client.invalidateQueries({ queryKey: ['accounts'] })
-                        void client.invalidateQueries({ queryKey: ['account', account?.id] })
-                        leaveEditor()
-                      }}
-                    >
-                      放弃草稿并刷新
-                    </Button>
-                  }
-                />
-              ) : (
-                submit.error && <QueryError error={submit.error} />
-              )}
-              {account && (
+              {(passwordField) => (
                 <>
-                  <SectionLabel>基本信息</SectionLabel>
-                  {nameField}
-                </>
-              )}
-              {!account && (
-                <Form.Item label="条目类型">
-                  <Radio.Group
-                    aria-label="条目类型"
-                    value={kind}
-                    options={[
-                      { value: VaultAccountKind.Website, label: '网站账号' },
-                      { value: VaultAccountKind.SshKey, label: 'SSH 密钥' },
-                    ]}
-                    onChange={(event) => {
-                      changed()
-                      setOtpMode('keep')
-                      setKind(event.target.value)
-                    }}
-                  />
-                </Form.Item>
-              )}
-              {!isSsh && (
-                <Form.Item
-                  label="所属平台"
-                  name="provider"
-                  preserve={false}
-                  normalize={(value: string) => value.toLowerCase()}
-                  rules={[
-                    {
-                      required: true,
-                      pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/,
-                      max: 48,
-                      message: '请输入 1 至 48 位小写字母或数字，可用连字符分隔',
-                    },
-                  ]}
-                >
-                  <AutoComplete
-                    placeholder="选择平台或输入自定义代码"
-                    options={platformOptions}
-                    filterOption={(input, option) =>
-                      !input || Boolean(option?.searchText.includes(input.trim().toLowerCase()))
-                    }
-                  />
-                </Form.Item>
-              )}
-
-              {!account && nameField}
-              {account && (
-                <>
-                  {noteField}
-                  <SectionLabel>登录凭据</SectionLabel>
-                </>
-              )}
-              {account ? (
-                isSsh ? (
-                  <CredentialRow
-                    label="SSH 公私钥"
-                    status={account.sshFingerprint ?? '已设置'}
-                    action="替换"
-                    mode={replaceSsh ? 'replace' : 'keep'}
-                    onChange={(m) => {
-                      changed()
-                      setReplaceSsh(m === 'replace')
-                    }}
-                  >
-                    {sshFields}
-                  </CredentialRow>
-                ) : (
-                  <>
-                    <CredentialRow
-                      label="登录名"
-                      status={account.maskedLoginName ?? '已设置'}
-                      replaceStatus={hasLogin ? '待修改' : '待输入（留空沿用）'}
-                      replacePending={hasLogin}
-                      action="修改"
-                      mode={loginMode}
-                      onChange={(m) => {
-                        changed()
-                        setHasLogin(false)
-                        setLoginMode(m)
-                      }}
-                    >
-                      {loginField}
-                    </CredentialRow>
-                    <CredentialRow
-                      label="密码"
-                      status={account.hasPassword ? '已设置' : '未设置'}
-                      action={passwordAction}
-                      mode={passwordMode}
-                      removable={account.hasPassword}
-                      onChange={(m) => {
-                        changed()
-                        setPasswordMode(m)
-                      }}
-                    >
-                      {passwordField}
-                    </CredentialRow>
-                    <CredentialRow
-                      label="双重验证"
-                      status={account.hasTotp ? '已配置 · TOTP' : '未配置'}
-                      action={otpAction}
-                      mode={otpMode}
-                      removable={account.hasTotp}
-                      onChange={(m) => {
-                        changed()
-                        setOtpMode(m)
-                      }}
-                    >
-                      <TotpField />
-                    </CredentialRow>
-                  </>
-                )
-              ) : isSsh ? (
-                sshFields
-              ) : (
-                <>
-                  {loginField}
-                  {passwordField}
-                  <Form.Item label="配置双重验证">
-                    <Switch
-                      aria-label="配置双重验证"
-                      checked={otp}
-                      onChange={(v) => {
-                        changed()
-                        setOtpMode(v ? 'replace' : 'keep')
-                      }}
+                  {conflict ? (
+                    <Alert
+                      type="warning"
+                      title="账号已在其他位置更新，请重新打开编辑。"
+                      action={
+                        <Button
+                          onClick={() => {
+                            void client.invalidateQueries({ queryKey: ['accounts'] })
+                            void client.invalidateQueries({ queryKey: ['account', account?.id] })
+                            leaveEditor()
+                          }}
+                        >
+                          放弃草稿并刷新
+                        </Button>
+                      }
                     />
-                  </Form.Item>
-                  {otp && <TotpField />}
+                  ) : (
+                    submit.error && <QueryError error={submit.error} />
+                  )}
+                  {account && (
+                    <>
+                      <SectionLabel>基本信息</SectionLabel>
+                      {nameField}
+                    </>
+                  )}
+                  {!account && (
+                    <Form.Item label="条目类型">
+                      <Radio.Group
+                        aria-label="条目类型"
+                        value={kind}
+                        options={[
+                          { value: VaultAccountKind.Website, label: '网站账号' },
+                          { value: VaultAccountKind.SshKey, label: 'SSH 密钥' },
+                        ]}
+                        onChange={(event) => {
+                          changed()
+                          setOtpMode('keep')
+                          setKind(event.target.value)
+                        }}
+                      />
+                    </Form.Item>
+                  )}
+                  {!isSsh && (
+                    <Form.Item
+                      label="所属平台"
+                      name="provider"
+                      preserve={false}
+                      normalize={(value: string) => value.toLowerCase()}
+                      rules={[
+                        {
+                          required: true,
+                          pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/,
+                          max: 48,
+                          message: '请输入 1 至 48 位小写字母或数字，可用连字符分隔',
+                        },
+                      ]}
+                    >
+                      <AutoComplete
+                        placeholder="选择平台或输入自定义代码"
+                        options={platformOptions}
+                        filterOption={(input, option) =>
+                          !input || Boolean(option?.searchText.includes(input.trim().toLowerCase()))
+                        }
+                      />
+                    </Form.Item>
+                  )}
+
+                  {!account && nameField}
+                  {account && (
+                    <>
+                      {noteField}
+                      <SectionLabel>登录凭据</SectionLabel>
+                    </>
+                  )}
+                  {account ? (
+                    isSsh ? (
+                      <CredentialRow
+                        label="SSH 公私钥"
+                        status={account.sshFingerprint ?? '已设置'}
+                        action="替换"
+                        mode={replaceSsh ? 'replace' : 'keep'}
+                        onChange={(m) => {
+                          changed()
+                          setReplaceSsh(m === 'replace')
+                        }}
+                      >
+                        {sshFields}
+                      </CredentialRow>
+                    ) : (
+                      <>
+                        <CredentialRow
+                          label="登录名"
+                          status={account.maskedLoginName ?? '已设置'}
+                          replaceStatus={hasLogin ? '待修改' : '待输入（留空沿用）'}
+                          replacePending={hasLogin}
+                          action="修改"
+                          mode={loginMode}
+                          onChange={(m) => {
+                            changed()
+                            setHasLogin(false)
+                            setLoginMode(m)
+                          }}
+                        >
+                          {loginField}
+                        </CredentialRow>
+                        <CredentialRow
+                          label="密码"
+                          status={account.hasPassword ? '已设置' : '未设置'}
+                          action={passwordAction}
+                          mode={passwordMode}
+                          removable={account.hasPassword}
+                          onChange={(m) => {
+                            changed()
+                            setPasswordMode(m)
+                          }}
+                        >
+                          {passwordField}
+                        </CredentialRow>
+                        <CredentialRow
+                          label="双重验证"
+                          status={account.hasTotp ? '已配置 · TOTP' : '未配置'}
+                          action={otpAction}
+                          mode={otpMode}
+                          removable={account.hasTotp}
+                          onChange={(m) => {
+                            changed()
+                            setOtpMode(m)
+                          }}
+                        >
+                          <TotpField autoFocus />
+                        </CredentialRow>
+                      </>
+                    )
+                  ) : isSsh ? (
+                    sshFields
+                  ) : (
+                    <>
+                      {loginField}
+                      {passwordField}
+                      <Form.Item label="配置双重验证">
+                        <Switch
+                          aria-label="配置双重验证"
+                          checked={otp}
+                          onChange={(v) => {
+                            changed()
+                            setOtpMode(v ? 'replace' : 'keep')
+                          }}
+                        />
+                      </Form.Item>
+                      {otp && <TotpField autoFocus />}
+                    </>
+                  )}
+                  {!account && noteField}
                 </>
               )}
-              {!account && noteField}
-            </Form>
+            </EditorForm>
           </>
         )}
       </Drawer>

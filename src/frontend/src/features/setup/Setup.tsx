@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Result, Spin, Steps } from 'antd'
 import { Brand, Icon } from '@/components/Brand'
-import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter'
+import { FormPasswordStrength } from '@/components/PasswordStrengthMeter'
+import { ThemeToggleButton } from '@/components/ThemeToggleButton'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { useTransientState } from '@/hooks/useTransientState'
+import { copyVisibleText } from '@/lib/clipboard'
 import { ThemeProvider } from '@/providers/AppProviders'
 import '@/features/setup/Setup.css'
 
@@ -105,14 +108,14 @@ function Complete() {
       subTitle="请安全备份应用数据目录、外部配置和数据库。丢失密钥将无法解密已保存的凭据。"
       extra={
         <div className="setup-complete-status">
-          <p role="status">
+          <div role="status" className="setup-complete-hint">
             {!slow && <Spin size="small" />}
             <span>
               {slow
                 ? '服务仍未就绪，请检查容器日志和依赖状态。'
                 : '正在启动服务，就绪后将自动进入登录页。'}
             </span>
-          </p>
+          </div>
           <a href="/" className="route-error-home">
             返回首页
           </a>
@@ -125,14 +128,11 @@ function Complete() {
 export function Setup() {
   useDocumentTitle('首次部署')
   const [form] = Form.useForm()
-  const watchedPassword = Form.useWatch<string | undefined>('password', form)
   const [step, setStep] = useState(0)
   const [existing, setExisting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [copiedCmd, setCopiedCmd] = useState(false)
-  const copyTimer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+  const [copiedCmd, markCopiedCmd] = useTransientState<boolean>(1800)
 
   const detectedOrigin =
     typeof window !== 'undefined' && ORIGIN_PATTERN.test(window.location.origin)
@@ -140,13 +140,8 @@ export function Setup() {
       : undefined
 
   async function copyCommand() {
-    try {
-      await navigator.clipboard.writeText(TOKEN_COMMAND)
-      setCopiedCmd(true)
-      window.clearTimeout(copyTimer.current)
-      copyTimer.current = window.setTimeout(() => setCopiedCmd(false), 1800)
-    } catch {
-      // Clipboard may be unavailable; the code block supports click-to-select-all.
+    if ((await copyVisibleText(TOKEN_COMMAND)) === 'copied') {
+      markCopiedCmd(true)
     }
   }
 
@@ -198,7 +193,10 @@ export function Setup() {
     <ThemeProvider>
       <main className="setup-page">
         <div className="setup-shell">
-          <Brand />
+          <div className="setup-header">
+            <Brand />
+            <ThemeToggleButton />
+          </div>
           <section className="setup-card">
             {step === 5 ? (
               <Complete />
@@ -293,7 +291,7 @@ export function Setup() {
                         <Form.Item
                           name="password"
                           label="登录密码"
-                          extra={<PasswordStrengthMeter password={watchedPassword} />}
+                          extra={<FormPasswordStrength form={form} name="password" />}
                           rules={[
                             ...required,
                             { min: 12, max: 128, message: '请输入 12 至 128 个字符' },

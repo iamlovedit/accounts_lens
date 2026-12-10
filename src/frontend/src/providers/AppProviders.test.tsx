@@ -8,6 +8,8 @@ import { AppError } from '@/lib/api/app-error'
 import { apiQuery, apiRequest } from '@/lib/api/request'
 import { QueryError } from '@/components/QueryError'
 import { AppProviders } from '@/providers/AppProviders'
+import { SORT_STORAGE_KEY, usePreferencesStore, VIEW_STORAGE_KEY } from '@/stores/preferences'
+import { THEME_STORAGE_KEY, useThemeStore } from '@/stores/theme'
 
 // Exercise the business contract above the separately tested encrypted wire format.
 vi.mock('@/lib/api/transport', () => ({
@@ -15,7 +17,13 @@ vi.mock('@/lib/api/transport', () => ({
   clearTransport: vi.fn(),
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+  delete document.documentElement.dataset.theme
+  usePreferencesStore.getState().syncFromStorage()
+  useThemeStore.getState().syncFromStorage()
+})
 
 function SaveButton({ local = false }: { local?: boolean }) {
   const mutation = useMutation({
@@ -261,5 +269,30 @@ describe('AppProviders', () => {
     await waitFor(() => expect(screen.getByText('其他页面')).toBeInTheDocument())
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByText(/网络连接失败/)).not.toBeInTheDocument()
+  })
+
+  it('syncs theme, view and sort preferences across tabs on storage events', () => {
+    render(
+      <AppProviders>
+        <p>ok</p>
+      </AppProviders>,
+    )
+    localStorage.setItem(VIEW_STORAGE_KEY, '表格')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: VIEW_STORAGE_KEY }))
+    })
+    expect(usePreferencesStore.getState().view).toBe('表格')
+
+    localStorage.setItem(SORT_STORAGE_KEY, 'name')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: SORT_STORAGE_KEY }))
+    })
+    expect(usePreferencesStore.getState().sort).toBe('name')
+
+    localStorage.setItem(THEME_STORAGE_KEY, 'dark')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY }))
+    })
+    expect(useThemeStore.getState().mode).toBe('dark')
   })
 })

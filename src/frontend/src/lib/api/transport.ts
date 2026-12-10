@@ -1,4 +1,4 @@
-import { AppError, responseError, type RequestAuth } from './app-error'
+import { AppError, responseError, type RequestAuth } from '@/lib/api/app-error'
 
 const utf8 = new TextEncoder()
 const curve = { name: 'ECDH', namedCurve: 'P-256' }

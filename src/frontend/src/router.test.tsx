@@ -187,7 +187,11 @@ it('changes the login password after validating the confirmation and clears the 
     throw Error('Unexpected request')
   })
   const router = createMemoryRouter(routes, { initialEntries: ['/accounts/starred'] })
-  render(<RouterProvider router={router} />)
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <RouterProvider router={router} />
+    </ConfigProvider>,
+  )
   fireEvent.click(await screen.findByRole('button', { name: /个人主页/ }))
   const tabs = await screen.findByRole('tablist')
   const dialog = within(tabs.closest('[role="dialog"]')!)
@@ -213,6 +217,11 @@ it('changes the login password after validating the confirmation and clears the 
   fill('确认新密码', 'new-test-passphrase')
   submit()
   await dialog.findByText('当前密码错误')
+  expect(dialog.getByLabelText<HTMLInputElement>('当前密码', { exact: true }).value).toBe('')
+  expect(dialog.getByLabelText<HTMLInputElement>('新密码', { exact: true }).value).toBe(
+    'new-test-passphrase',
+  )
+  expect(document.activeElement).toBe(dialog.getByLabelText('当前密码', { exact: true }))
   fill('当前密码', 'current-test-password')
   submit()
   await dialog.findByText('本次自动退出 2 个其他会话。')
@@ -341,6 +350,7 @@ it('marks the current session and revokes another session only after confirmatio
   fireEvent.click(exitButton)
   fireEvent.click(await screen.findByRole('button', { name: '确认退出' }))
   await waitFor(() => expect(sessions.getAllByRole('listitem')).toHaveLength(1))
+  await screen.findByText('已退出该会话。')
   expect(revoke).toHaveBeenCalledExactlyOnceWith('POST', { id: other.id })
   sessions.getByText('当前会话')
   const history = within(screen.getByRole('list', { name: '最近登录记录' }))
@@ -431,4 +441,162 @@ it('returns to login if the session expires while loading the profile', async ()
   fireEvent.click(await screen.findByRole('button', { name: /个人主页/ }))
   await screen.findByRole('heading', { name: '欢迎回来' })
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('enables and disables login TOTP inside password management', async () => {
+  mockLayout()
+  vi.stubGlobal('PublicKeyCredential', undefined)
+  let enabled = false
+  const calls: Array<{ path: string; body: unknown }> = []
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    if (path === '/api/v1/auth/me') return ok(user)
+    if (path === '/api/v1/auth/profile') return ok({ ...profile, recentLogins: [] })
+    if (path.startsWith('/api/v1/accounts?')) return ok({ items: [], hasNextPage: false })
+    if (path === '/api/v1/auth/totp') return ok({ enabled })
+    if (path === '/api/v1/auth/totp/setup') {
+      calls.push({ path, body: JSON.parse(String(init?.body)) })
+      return ok({
+        setupId: 'setup-1',
+        secret: 'JBSWY3DPEHPK3PXP',
+        otpauthUri: 'otpauth://totp/AccountsLens:user@example.test?secret=JBSWY3DPEHPK3PXP',
+      })
+    }
+    if (path === '/api/v1/auth/totp/enable') {
+      const body = JSON.parse(String(init?.body)) as { setupId: string; code: string }
+      calls.push({ path, body })
+      if (body.code === '000000') {
+        return Response.json(
+          { succeed: false, code: 'INVALID_TOTP_CODE', message: '验证码错误或已使用' },
+          { status: 403 },
+        )
+      }
+      enabled = true
+      return ok({ enabled: true })
+    }
+    if (path === '/api/v1/auth/totp/disable') {
+      calls.push({ path, body: JSON.parse(String(init?.body)) })
+      enabled = false
+      return ok({ enabled: false })
+    }
+    throw Error('Unexpected request: ' + path)
+  })
+
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <RouterProvider router={createMemoryRouter(routes)} />
+    </ConfigProvider>,
+  )
+
+  fireEvent.click(await screen.findByRole('button', { name: /个人主页/ }))
+  const tabs = await screen.findByRole('tablist')
+  const dialog = within(tabs.closest('[role="dialog"]')!)
+  fireEvent.click(dialog.getByRole('tab', { name: '密码管理' }))
+
+  fireEvent.click(await dialog.findByRole('button', { name: '启用两步验证' }))
+  fireEvent.change(dialog.getByLabelText('当前密码'), { target: { value: 'site-pass' } })
+  fireEvent.click(dialog.getByRole('button', { name: '继续绑定' }))
+
+  await dialog.findByLabelText('验证器绑定二维码')
+  expect(dialog.getByText('JBSW')).toBeTruthy()
+  fireEvent.change(dialog.getByLabelText('动态验证码'), { target: { value: '000000' } })
+  fireEvent.click(dialog.getByRole('button', { name: '确认启用' }))
+  await dialog.findByText('验证码错误或已使用')
+  expect(document.activeElement).toBe(dialog.getByLabelText('动态验证码'))
+  fireEvent.change(dialog.getByLabelText('动态验证码'), { target: { value: '123 456' } })
+  fireEvent.click(dialog.getByRole('button', { name: '确认启用' }))
+
+  await dialog.findByText('已启用两步验证')
+  fireEvent.click(dialog.getByRole('button', { name: '停用两步验证' }))
+  fireEvent.change(dialog.getByLabelText('当前密码'), { target: { value: 'site-pass' } })
+  fireEvent.change(dialog.getByLabelText('动态验证码'), { target: { value: '654321' } })
+  fireEvent.click(dialog.getByRole('button', { name: '确认停用' }))
+
+  await dialog.findByText('已停用两步验证')
+  expect(calls).toEqual([
+    { path: '/api/v1/auth/totp/setup', body: { currentPassword: 'site-pass' } },
+    { path: '/api/v1/auth/totp/enable', body: { setupId: 'setup-1', code: '000000' } },
+    { path: '/api/v1/auth/totp/enable', body: { setupId: 'setup-1', code: '123456' } },
+    {
+      path: '/api/v1/auth/totp/disable',
+      body: { currentPassword: 'site-pass', code: '654321' },
+    },
+  ])
+})
+
+it('renames and deletes a passkey with success alerts in password management', async () => {
+  mockLayout()
+  class MockCredential {
+    static parseRequestOptionsFromJSON = (o: unknown) => o
+    static parseCreationOptionsFromJSON = (o: unknown) => o
+    toJSON() {
+      return { type: 'public-key' }
+    }
+  }
+  vi.stubGlobal('PublicKeyCredential', MockCredential)
+  let keys = [
+    {
+      id: 'pk-1',
+      name: '旧设备',
+      createdAt: '2026-12-01T10:00:00Z',
+      lastUsedAt: '2026-12-04T10:00:00Z',
+    },
+  ]
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    if (path === '/api/v1/auth/me') return ok(user)
+    if (path === '/api/v1/auth/profile') return ok({ ...profile, recentLogins: [] })
+    if (path === '/api/v1/auth/totp') return ok({ enabled: false })
+    if (path === '/api/v1/auth/passkeys/status') return ok({ enabled: true })
+    if (path === '/api/v1/auth/passkeys') return ok(keys)
+    if (path === '/api/v1/auth/passkeys/pk-1' && init?.method === 'PATCH') {
+      const { name } = JSON.parse(String(init.body)) as { name: string }
+      keys = keys.map((k) => (k.id === 'pk-1' ? { ...k, name } : k))
+      return ok(undefined)
+    }
+    if (path === '/api/v1/auth/passkeys/pk-1/delete') {
+      const { password } = JSON.parse(String(init?.body)) as { password: string }
+      if (password !== 'site-pass') {
+        return Response.json(
+          { succeed: false, code: 'INVALID_CREDENTIALS', message: '本站登录密码错误' },
+          { status: 403 },
+        )
+      }
+      keys = []
+      return ok(undefined)
+    }
+    if (path.startsWith('/api/v1/accounts?')) return ok({ items: [], hasNextPage: false })
+    throw Error('Unexpected request: ' + path)
+  })
+
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <RouterProvider router={createMemoryRouter(routes)} />
+    </ConfigProvider>,
+  )
+
+  fireEvent.click(await screen.findByRole('button', { name: /个人主页/ }))
+  const tabs = await screen.findByRole('tablist')
+  const dialog = within(tabs.closest('[role="dialog"]')!)
+  fireEvent.click(dialog.getByRole('tab', { name: '密码管理' }))
+
+  const list = within(await dialog.findByRole('list', { name: '通行密钥列表' }))
+  list.getByText('旧设备')
+  fireEvent.click(list.getByRole('button', { name: '重命名' }))
+  fireEvent.change(dialog.getByLabelText('名称'), { target: { value: 'MacBook Pro' } })
+  fireEvent.click(dialog.getByRole('button', { name: '确认重命名' }))
+
+  await dialog.findByText('通行密钥名称已更新')
+  await dialog.findByText('MacBook Pro')
+
+  fireEvent.click(dialog.getByRole('button', { name: '删除' }))
+  fireEvent.change(dialog.getByLabelText('本站登录密码'), { target: { value: 'wrong-pass' } })
+  fireEvent.click(dialog.getByRole('button', { name: '确认删除' }))
+  await dialog.findByText('本站登录密码错误')
+  expect(dialog.getByLabelText<HTMLInputElement>('本站登录密码').value).toBe('')
+  expect(document.activeElement).toBe(dialog.getByLabelText('本站登录密码'))
+
+  fireEvent.change(dialog.getByLabelText('本站登录密码'), { target: { value: 'site-pass' } })
+  fireEvent.click(dialog.getByRole('button', { name: '确认删除' }))
+
+  await dialog.findByText('已删除通行密钥')
+  await dialog.findByText('尚未添加通行密钥')
 })

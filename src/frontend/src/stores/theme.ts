@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { ColorScheme } from '@/theme'
+import { readStorage, removeStorage, writeStorage } from '@/lib/storage'
+import { palettes, type ColorScheme } from '@/theme'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
@@ -16,21 +17,13 @@ export function isThemeMode(value: unknown): value is ThemeMode {
 }
 
 export function readStoredTheme(): ThemeMode {
-  try {
-    const raw = globalThis.localStorage?.getItem(THEME_STORAGE_KEY)
-    return isThemeMode(raw) ? raw : 'system'
-  } catch {
-    return 'system'
-  }
+  const raw = readStorage(THEME_STORAGE_KEY)
+  return isThemeMode(raw) ? raw : 'system'
 }
 
 export function writeStoredTheme(mode: ThemeMode) {
-  try {
-    if (mode === 'system') globalThis.localStorage?.removeItem(THEME_STORAGE_KEY)
-    else globalThis.localStorage?.setItem(THEME_STORAGE_KEY, mode)
-  } catch {
-    // Ignore storage quota or privacy-mode errors.
-  }
+  if (mode === 'system') removeStorage(THEME_STORAGE_KEY)
+  else writeStorage(THEME_STORAGE_KEY, mode)
 }
 
 export function nextThemeMode(mode: ThemeMode): ThemeMode {
@@ -42,11 +35,27 @@ export function resolveColorScheme(mode: ThemeMode, systemDark: boolean): ColorS
 }
 
 export function applyThemeToDocument(mode: ThemeMode, scheme: ColorScheme) {
-  const root = globalThis.document?.documentElement
+  const doc = globalThis.document
+  const root = doc?.documentElement
   if (!root) return
   if (mode === 'system') delete root.dataset.theme
   else root.dataset.theme = mode
   root.style.colorScheme = scheme
+
+  const metas = doc.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
+  metas.forEach((meta) => {
+    if (!meta.dataset.defaultMedia && meta.media) {
+      meta.dataset.defaultMedia = meta.media
+      meta.dataset.defaultContent = meta.content
+    }
+    if (mode === 'system') {
+      if (meta.dataset.defaultMedia) meta.media = meta.dataset.defaultMedia
+      if (meta.dataset.defaultContent) meta.content = meta.dataset.defaultContent
+    } else {
+      meta.removeAttribute('media')
+      meta.content = palettes[scheme].bg
+    }
+  })
 }
 
 interface ThemeState {

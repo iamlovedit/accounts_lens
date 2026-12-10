@@ -1,9 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { App, Button, Form, Input, Modal, Spin } from 'antd'
+import { App, Button, Form, Input, Modal, Spin, type InputRef } from 'antd'
 import { useMutation } from '@tanstack/react-query'
-import { SectionLabel } from '@/components/Brand'
+import { Icon, SectionLabel } from '@/components/Brand'
 import { QueryError } from '@/components/QueryError'
+import { useTransientState } from '@/hooks/useTransientState'
 import { AppError } from '@/lib/api/app-error'
+import { copyVisibleText } from '@/lib/clipboard'
 import { ErrorCode } from '@/generated/error-codes.generated'
 import { CredentialKind } from '@/generated/enums.generated'
 import {
@@ -62,6 +64,9 @@ export function CredentialDialog({
   const [locked, setLocked] = useState(false)
   const [value, setValue] = useState<Credential | null>(null)
   const [revealRemaining, setRevealRemaining] = useState(REVEAL_SECONDS)
+  const [revealCopied, markRevealCopied] = useTransientState<boolean>(1600)
+  const revealPre = useRef<HTMLPreElement>(null)
+  const passwordInput = useRef<InputRef>(null)
   const [code, setCode] = useState<{
     code: string
     expiresAt: number
@@ -160,6 +165,11 @@ export function CredentialDialog({
     if (locked) clearUnlock()
   }, [locked, clearUnlock])
   useEffect(() => {
+    if (locked && request.error && !request.isPending) {
+      passwordInput.current?.focus()
+    }
+  }, [locked, request.error, request.isPending])
+  useEffect(() => {
     const controller = new AbortController()
     active.current = controller
     const timer = deleting ? undefined : window.setTimeout(() => start(), 0)
@@ -222,7 +232,12 @@ export function CredentialDialog({
           <p>验证通过后，当前会话解锁 5 分钟。</p>
           {passkeys && (
             <>
-              <Button block danger={deleting} onClick={() => request.mutate('passkey')}>
+              <Button
+                block
+                danger={deleting}
+                loading={request.isPending && request.variables === 'passkey'}
+                onClick={() => request.mutate('passkey')}
+              >
                 {deleting ? '使用通行密钥验证并清除' : '使用通行密钥解锁'}
               </Button>
               <div className="or-divider">或使用密码</div>
@@ -233,13 +248,18 @@ export function CredentialDialog({
             label="本站登录密码"
             rules={[{ required: true, message: '请输入本站登录密码' }]}
           >
-            <Input.Password autoComplete="current-password" autoFocus />
+            <Input.Password ref={passwordInput} autoComplete="current-password" autoFocus />
           </Form.Item>
           <div className="modal-footer-actions">
             <Button disabled={false} onClick={handleCancel}>
               取消
             </Button>
-            <Button type="primary" danger={deleting} loading={request.isPending} htmlType="submit">
+            <Button
+              type="primary"
+              danger={deleting}
+              loading={request.isPending && request.variables !== 'passkey'}
+              htmlType="submit"
+            >
               {deleting
                 ? '验证并清除'
                 : generating
@@ -269,7 +289,9 @@ export function CredentialDialog({
       ) : value ? (
         <div>
           <SectionLabel>{value.totp ? '设置密钥' : (sshLabel ?? '明文')}</SectionLabel>
-          <pre className="credential-value">{copyText}</pre>
+          <pre ref={revealPre} className="credential-value">
+            {copyText}
+          </pre>
           {value.totp && (
             <p className="params">
               {value.totp.algorithm.toUpperCase()} · {value.totp.digits} 位 ·{' '}
@@ -288,16 +310,21 @@ export function CredentialDialog({
           <div className="modal-footer-actions">
             {copyText && (
               <Button
+                className={revealCopied ? 'copy-btn-copied' : undefined}
+                icon={<Icon name={revealCopied ? 'check' : 'copy'} />}
                 onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(copyText)
+                  const result = await copyVisibleText(copyText, revealPre.current)
+                  if (result === 'copied') {
+                    markRevealCopied(true)
                     void message.success('已复制' + copyLabel)
-                  } catch {
+                  } else if (result === 'selected') {
+                    void message.warning('已选中内容，请手动复制')
+                  } else {
                     void message.error('复制失败，请选中文本手动复制')
                   }
                 }}
               >
-                复制{copyLabel}
+                {(revealCopied ? '已复制' : '复制') + copyLabel}
               </Button>
             )}
             <Button type="primary" onClick={close}>

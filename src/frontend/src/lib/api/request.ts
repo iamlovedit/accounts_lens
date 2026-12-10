@@ -1,4 +1,4 @@
-import { encryptedFetch } from './transport'
+import { encryptedFetch } from '@/lib/api/transport'
 import { AppError, responseError } from '@/lib/api/app-error'
 import type { RequestAuth } from '@/lib/api/app-error'
 

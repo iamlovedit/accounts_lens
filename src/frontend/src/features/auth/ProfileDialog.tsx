@@ -11,6 +11,7 @@ import {
   Space,
   Tabs,
   Tag,
+  Typography,
 } from 'antd'
 import { Icon } from '@/components/Brand'
 import { QueryError } from '@/components/QueryError'
@@ -76,7 +77,9 @@ function ActiveSessions({ userId }: { userId: string }) {
   return (
     <section className="profile-session-section">
       <div className="profile-session-heading">
-        <h3 className="profile-panel-heading">有效会话</h3>
+        <h3 className="profile-panel-heading">
+          有效会话{sessions.data ? `（${sessions.data.length}）` : ''}
+        </h3>
         {sessions.data && (
           <Space size={4} wrap>
             <Button
@@ -124,6 +127,9 @@ function ActiveSessions({ userId }: { userId: string }) {
           title={`本次退出 ${revoke.data.revokedCount} 个其他会话。`}
           showIcon
         />
+      )}
+      {typeof revoke.variables === 'string' && revoke.isSuccess && (
+        <Alert type="success" title="已退出该会话。" showIcon />
       )}
       {sessions.data?.length === 0 && (
         <Empty
@@ -299,7 +305,11 @@ function ProfileTabs({ userId, open }: { userId: string; open: boolean }) {
                   layout="vertical"
                   items={[
                     { key: 'name', label: '显示名称', children: data.displayName },
-                    { key: 'email', label: '登录邮箱', children: data.email },
+                    {
+                      key: 'email',
+                      label: '登录邮箱',
+                      children: <Typography.Text copyable>{data.email}</Typography.Text>,
+                    },
                     { key: 'role', label: '角色', children: roles[data.role] ?? data.role },
                     {
                       key: 'created',

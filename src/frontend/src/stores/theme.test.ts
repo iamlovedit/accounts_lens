@@ -54,14 +54,36 @@ it('cycles system -> light -> dark -> system and resolves scheme correctly', () 
   expect(resolveColorScheme('dark', false)).toBe('dark')
 })
 
-it('applies data-theme and color-scheme on documentElement', () => {
-  applyThemeToDocument('dark', 'dark')
-  expect(document.documentElement.dataset.theme).toBe('dark')
-  expect(document.documentElement.style.colorScheme).toBe('dark')
+it('applies data-theme, color-scheme and theme-color meta tags on document', () => {
+  const lightMeta = document.createElement('meta')
+  lightMeta.name = 'theme-color'
+  lightMeta.media = '(prefers-color-scheme: light)'
+  lightMeta.content = '#f6f5f1'
+  const darkMeta = document.createElement('meta')
+  darkMeta.name = 'theme-color'
+  darkMeta.media = '(prefers-color-scheme: dark)'
+  darkMeta.content = '#0f1110'
+  document.head.append(lightMeta, darkMeta)
 
-  applyThemeToDocument('system', 'light')
-  expect(document.documentElement.dataset.theme).toBeUndefined()
-  expect(document.documentElement.style.colorScheme).toBe('light')
+  try {
+    applyThemeToDocument('dark', 'dark')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+    expect(lightMeta.getAttribute('media')).toBeNull()
+    expect(lightMeta.content).toBe('#0f1110')
+    expect(darkMeta.content).toBe('#0f1110')
+
+    applyThemeToDocument('system', 'light')
+    expect(document.documentElement.dataset.theme).toBeUndefined()
+    expect(document.documentElement.style.colorScheme).toBe('light')
+    expect(lightMeta.media).toBe('(prefers-color-scheme: light)')
+    expect(lightMeta.content).toBe('#f6f5f1')
+    expect(darkMeta.media).toBe('(prefers-color-scheme: dark)')
+    expect(darkMeta.content).toBe('#0f1110')
+  } finally {
+    lightMeta.remove()
+    darkMeta.remove()
+  }
 })
 
 it('handles localStorage failures gracefully', () => {

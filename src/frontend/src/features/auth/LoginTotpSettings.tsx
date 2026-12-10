@@ -1,9 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Flex, Form, Input, QRCode, Skeleton, Tag, Typography } from 'antd'
+import {
+  Alert,
+  Button,
+  Flex,
+  Form,
+  Input,
+  QRCode,
+  Skeleton,
+  Tag,
+  Typography,
+  type InputRef,
+} from 'antd'
 import { QueryError } from '@/components/QueryError'
 import { TotpCodeField } from '@/features/auth/TotpCodeField'
 import { ErrorCode } from '@/generated/error-codes.generated'
+import { useAbortController } from '@/hooks/useAbortController'
 import { AppError } from '@/lib/api/app-error'
 import { splitBase32Secret } from '@/lib/format/totp'
 import {
@@ -30,14 +42,13 @@ export function LoginTotpSettings({ userId }: { userId: string }) {
   const [notification, setNotification] = useState<string>()
   const [error, setError] = useState<unknown>()
   const [busy, setBusy] = useState(false)
-  const active = useRef<AbortController | null>(null)
-  useEffect(() => () => active.current?.abort(), [])
+  const request = useAbortController()
 
   async function submit(values: { currentPassword: string; code: string }) {
-    if (!editor || active.current) return
-    const controller = new AbortController()
+    if (!editor) return
+    const controller = request.start()
+    if (!controller) return
     const { signal } = controller
-    active.current = controller
     setBusy(true)
     setError(undefined)
     try {
@@ -63,7 +74,7 @@ export function LoginTotpSettings({ userId }: { userId: string }) {
       }
       setError(error)
     } finally {
-      active.current = null
+      request.finish(controller)
       if (!signal.aborted) setBusy(false)
     }
   }
@@ -103,6 +114,7 @@ export function LoginTotpSettings({ userId }: { userId: string }) {
           key={editor.type}
           editor={editor}
           busy={busy}
+          error={error}
           onSubmit={(values) => void submit(values)}
           onCancel={() => {
             setEditor(undefined)
@@ -131,17 +143,27 @@ export function LoginTotpSettings({ userId }: { userId: string }) {
 function TotpSettingsForm({
   editor,
   busy,
+  error,
   onSubmit,
   onCancel,
 }: {
   editor: Editor
   busy: boolean
+  error: unknown
   onSubmit: (values: { currentPassword: string; code: string }) => void
   onCancel: () => void
 }) {
   const [form] = Form.useForm<{ currentPassword: string; code: string }>()
+  const passwordInput = useRef<InputRef>(null)
+  const codeInput = useRef<InputRef>(null)
   const setup = editor.type === 'confirm' ? editor.setup : undefined
   const secretChunks = setup ? splitBase32Secret(setup.secret) : []
+  useEffect(() => {
+    if (error != null && !busy) {
+      if (editor.type === 'confirm') codeInput.current?.focus()
+      else passwordInput.current?.focus()
+    }
+  }, [editor.type, error, busy])
   return (
     <Form
       form={form}
@@ -181,10 +203,10 @@ function TotpSettingsForm({
           name="currentPassword"
           rules={[{ required: true, message: '请输入当前密码' }]}
         >
-          <Input.Password autoFocus autoComplete="current-password" />
+          <Input.Password ref={passwordInput} autoFocus autoComplete="current-password" />
         </Form.Item>
       )}
-      {editor.type !== 'start' && <TotpCodeField autoFocus={!!setup} />}
+      {editor.type !== 'start' && <TotpCodeField autoFocus={!!setup} inputRef={codeInput} />}
       <Flex gap="small" justify="end" wrap>
         <Button onClick={onCancel}>取消</Button>
         <Button type="primary" danger={editor.type === 'disable'} htmlType="submit" loading={busy}>

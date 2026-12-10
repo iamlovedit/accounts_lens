@@ -1,10 +1,12 @@
 import { Button, Result } from 'antd'
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router'
+import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { ThemeProvider } from '@/providers/AppProviders'
 
 export function RouteError() {
   const error = useRouteError()
   const missing = isRouteErrorResponse(error) && error.status === 404
+  useDocumentTitle(missing ? '找不到该页面' : '页面加载失败')
   return (
     // The boundary renders outside App, so it brings its own theme.
     <ThemeProvider>

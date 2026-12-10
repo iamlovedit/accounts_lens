@@ -1,10 +1,15 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { passkeyLogin, usePasskeysEnabled } from '@/lib/api/passkeys'
-import { Button, Flex, Form, Input } from 'antd'
+import { Button, Flex, Form, Input, type InputRef } from 'antd'
 import { Brand, Icon } from '@/components/Brand'
+import { OfflineBanner } from '@/components/OfflineBanner'
 import { QueryError } from '@/components/QueryError'
+import { ThemeToggleButton } from '@/components/ThemeToggleButton'
 import { TotpCodeField } from '@/features/auth/TotpCodeField'
+import { ErrorCode } from '@/generated/error-codes.generated'
+import { useAbortController } from '@/hooks/useAbortController'
 import { BRAND_NAME, useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { AppError } from '@/lib/api/app-error'
 import { completeTotpLogin, login, type PasswordLoginResult, type User } from '@/lib/api/auth'
 
 interface PasswordCredentials {
@@ -14,22 +19,28 @@ interface PasswordCredentials {
 
 export function Login({ enter }: { enter: (user: User) => void }) {
   const [form] = Form.useForm<PasswordCredentials>()
+  const passwordInput = useRef<InputRef>(null)
   const enabled = usePasskeysEnabled()
   const active = useRef<AbortController | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>()
   const signedIn = useEffectEvent(enter)
-  const passwordRequest = useRef<AbortController | null>(null)
+  const passwordRequest = useAbortController()
   const [submitting, setSubmitting] = useState(false)
   const [challengeId, setChallengeId] = useState<string>()
   useDocumentTitle(challengeId ? '两步验证' : '登录')
-  useEffect(
-    () => () => {
-      active.current?.abort()
-      passwordRequest.current?.abort()
-    },
-    [],
-  )
+  useEffect(() => {
+    if (
+      !challengeId &&
+      !submitting &&
+      !busy &&
+      error instanceof AppError &&
+      (error.code === ErrorCode.InvalidCredentials || error.code === ErrorCode.TotpFlowInvalid)
+    ) {
+      passwordInput.current?.focus()
+    }
+  }, [challengeId, submitting, busy, error])
+  useEffect(() => () => active.current?.abort(), [])
   useEffect(() => {
     if (
       !enabled ||
@@ -101,11 +112,11 @@ export function Login({ enter }: { enter: (user: User) => void }) {
     }
   }
   async function submitPassword(request: (signal: AbortSignal) => Promise<PasswordLoginResult>) {
-    if (passwordRequest.current || busy) return
+    if (busy) return
+    const controller = passwordRequest.start()
+    if (!controller) return
     active.current?.abort()
     active.current = null
-    const controller = new AbortController()
-    passwordRequest.current = controller
     setSubmitting(true)
     setError(undefined)
     try {
@@ -118,9 +129,19 @@ export function Login({ enter }: { enter: (user: User) => void }) {
         enter(result)
       }
     } catch (error) {
-      if (!controller.signal.aborted) setError(error)
+      if (controller.signal.aborted) return
+      if (challengeId && error instanceof AppError && error.code === ErrorCode.TotpFlowInvalid) {
+        setChallengeId(undefined)
+      } else if (
+        !challengeId &&
+        error instanceof AppError &&
+        error.code === ErrorCode.InvalidCredentials
+      ) {
+        form.setFieldValue('password', '')
+      }
+      setError(error)
     } finally {
-      passwordRequest.current = null
+      passwordRequest.finish(controller)
       if (!controller.signal.aborted) setSubmitting(false)
     }
   }
@@ -150,6 +171,7 @@ export function Login({ enter }: { enter: (user: User) => void }) {
         </ul>
       </section>
       <section className="login-main">
+        <ThemeToggleButton className="floating-theme-toggle" />
         <div className="login-card">
           <div className="login-brand">
             <Brand />
@@ -158,6 +180,7 @@ export function Login({ enter }: { enter: (user: User) => void }) {
           <p className="login-lead">
             {challengeId ? `请输入验证器中${BRAND_NAME}的动态验证码。` : `登录你的${BRAND_NAME}`}
           </p>
+          <OfflineBanner />
 
           {challengeId ? (
             <TotpLoginForm
@@ -213,6 +236,7 @@ export function Login({ enter }: { enter: (user: User) => void }) {
                 rules={[{ required: true, message: '请输入密码' }]}
               >
                 <Input.Password
+                  ref={passwordInput}
                   autoComplete="current-password"
                   prefix={<Icon name="lock-keyhole" />}
                   placeholder="请输入密码"
@@ -265,6 +289,10 @@ function TotpLoginForm({
   onSubmit: (code: string) => void
 }) {
   const [form] = Form.useForm<{ code: string }>()
+  const codeInput = useRef<InputRef>(null)
+  useEffect(() => {
+    if (error != null && !submitting) codeInput.current?.focus()
+  }, [error, submitting])
   return (
     <Form
       form={form}
@@ -279,7 +307,7 @@ function TotpLoginForm({
       }}
     >
       {error != null && <QueryError error={error} />}
-      <TotpCodeField autoFocus />
+      <TotpCodeField autoFocus inputRef={codeInput} />
       <Flex vertical gap="small">
         <Button block type="primary" htmlType="submit" loading={submitting}>
           验证并登录

@@ -1,4 +1,4 @@
-import { clearTransport } from './transport'
+import { clearTransport } from '@/lib/api/transport'
 import { apiRequest } from '@/lib/api/request'
 import { AppError } from '@/lib/api/app-error'
 import type { LoginMethod, UserRole } from '@/generated/enums.generated'
@@ -58,6 +58,7 @@ export interface ChangePasswordRequest {
 export function changePassword(json: ChangePasswordRequest, signal: AbortSignal) {
   return apiRequest<{ revokedCount: number }>('/api/v1/auth/password', {
     method: 'POST',
+    cache: 'no-store',
     json,
     signal,
   })

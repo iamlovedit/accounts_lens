@@ -77,7 +77,7 @@ function SetupInput({ value, onChange, report, ...props }: Props) {
   )
 }
 
-export function TotpField() {
+export function TotpField({ autoFocus = false }: { autoFocus?: boolean }) {
   const error = useRef('')
   return (
     <Form.Item
@@ -97,6 +97,7 @@ export function TotpField() {
       ]}
     >
       <SetupInput
+        autoFocus={autoFocus}
         report={(message) => {
           error.current = message
         }}

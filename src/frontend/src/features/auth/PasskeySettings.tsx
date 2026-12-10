@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Empty, Flex, Form, Input, Skeleton } from 'antd'
+import { Alert, Button, Empty, Flex, Form, Input, Skeleton, type InputRef } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { QueryError } from '@/components/QueryError'
+import { useAbortController } from '@/hooks/useAbortController'
 import { formatDateTime } from '@/lib/format/datetime'
 import {
   deletePasskey,
@@ -44,8 +45,7 @@ function PasskeyManagement() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>()
   const [notification, setNotification] = useState<string>()
-  const active = useRef<AbortController | null>(null)
-  useEffect(() => () => active.current?.abort(), [])
+  const request = useAbortController()
   const list = useQuery({
     queryKey: ['passkeys', 'mine'],
     staleTime: 30_000,
@@ -53,7 +53,7 @@ function PasskeyManagement() {
     meta: { errorPresentation: 'local' },
   })
   function change(next: Edit | null) {
-    active.current?.abort()
+    request.abort()
     setBusy(false)
     setError(undefined)
     if (next) setNotification(undefined)
@@ -61,8 +61,8 @@ function PasskeyManagement() {
   }
   async function save({ name, password }: { name: string; password: string }) {
     if (!edit || busy) return
-    const controller = new AbortController()
-    active.current = controller
+    const controller = request.start(true)
+    if (!controller) return
     const { signal } = controller
     setBusy(true)
     setError(undefined)
@@ -86,52 +86,22 @@ function PasskeyManagement() {
         setError(e)
         setBusy(false)
       }
+    } finally {
+      request.finish(controller)
     }
   }
   return (
     <section>
       <h3 className="profile-panel-heading">{edit ? edit.action + '通行密钥' : '通行密钥'}</h3>
       {edit ? (
-        <Form
-          clearOnDestroy
-          layout="vertical"
-          onFinish={save}
-          disabled={busy}
-          initialValues={{ name: 'key' in edit ? edit.key.name : '' }}
-        >
-          {error != null && <QueryError error={error} />}
-          {edit.action === '删除' ? (
-            <p>
-              确认删除「{edit.key.name}
-              」？删除后它将无法登录或解锁本站。设备中保存的副本需自行移除。
-            </p>
-          ) : (
-            <Form.Item
-              name="name"
-              label="名称"
-              rules={[{ required: true, whitespace: true, message: '请输入名称' }]}
-            >
-              <Input autoFocus maxLength={64} placeholder="例如 MacBook Pro" />
-            </Form.Item>
-          )}
-          {edit.action !== '重命名' && (
-            <Form.Item
-              name="password"
-              label="本站登录密码"
-              rules={[{ required: true, message: '请输入本站登录密码' }]}
-            >
-              <Input.Password autoComplete="current-password" autoFocus={edit.action === '删除'} />
-            </Form.Item>
-          )}
-          <Flex gap="small" justify="end" wrap>
-            <Button disabled={false} onClick={() => change(null)}>
-              取消
-            </Button>
-            <Button htmlType="submit" type="primary" danger={edit.action === '删除'} loading={busy}>
-              确认{edit.action}
-            </Button>
-          </Flex>
-        </Form>
+        <PasskeyEditForm
+          key={edit.action + ('key' in edit ? edit.key.id : '')}
+          edit={edit}
+          busy={busy}
+          error={error}
+          onSubmit={(values) => void save(values)}
+          onCancel={() => change(null)}
+        />
       ) : (
         <Flex vertical gap="small">
           <p className="profile-panel-note">
@@ -184,5 +154,81 @@ function PasskeyManagement() {
         </Flex>
       )}
     </section>
+  )
+}
+
+function PasskeyEditForm({
+  edit,
+  busy,
+  error,
+  onSubmit,
+  onCancel,
+}: {
+  edit: Edit
+  busy: boolean
+  error: unknown
+  onSubmit: (values: { name: string; password: string }) => void
+  onCancel: () => void
+}) {
+  const [form] = Form.useForm<{ name: string; password: string }>()
+  const nameInput = useRef<InputRef>(null)
+  const passwordInput = useRef<InputRef>(null)
+
+  useEffect(() => {
+    if (error != null && !busy) {
+      if (edit.action === '重命名') nameInput.current?.focus()
+      else passwordInput.current?.focus()
+    }
+  }, [edit.action, error, busy])
+
+  return (
+    <Form
+      form={form}
+      clearOnDestroy
+      layout="vertical"
+      disabled={busy}
+      initialValues={{ name: 'key' in edit ? edit.key.name : '' }}
+      onFinish={(values) => {
+        if (edit.action !== '重命名') form.setFieldValue('password', '')
+        onSubmit(values)
+      }}
+    >
+      {error != null && <QueryError error={error} />}
+      {edit.action === '删除' ? (
+        <p>
+          确认删除「{edit.key.name}
+          」？删除后它将无法登录或解锁本站。设备中保存的副本需自行移除。
+        </p>
+      ) : (
+        <Form.Item
+          name="name"
+          label="名称"
+          rules={[{ required: true, whitespace: true, message: '请输入名称' }]}
+        >
+          <Input ref={nameInput} autoFocus maxLength={64} placeholder="例如 MacBook Pro" />
+        </Form.Item>
+      )}
+      {edit.action !== '重命名' && (
+        <Form.Item
+          name="password"
+          label="本站登录密码"
+          rules={[{ required: true, message: '请输入本站登录密码' }]}
+        >
+          <Input.Password
+            ref={passwordInput}
+            autoComplete="current-password"
+            autoFocus={edit.action === '删除'}
+          />
+        </Form.Item>
+      )}
+      <Flex gap="small" justify="end" wrap>
+        <Button disabled={false} onClick={onCancel}>
+          取消
+        </Button>
+        <Button htmlType="submit" type="primary" danger={edit.action === '删除'} loading={busy}>
+          确认{edit.action}
+        </Button>
+      </Flex>
+    </Form>
   )
 }

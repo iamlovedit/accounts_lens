@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Form, Input, Modal } from 'antd'
+import { Alert, Button, Form, Input, Modal, type InputRef } from 'antd'
 import { useMutation } from '@tanstack/react-query'
 import { QueryError } from '@/components/QueryError'
 import { ErrorCode } from '@/generated/error-codes.generated'
 import { VaultAccountKind } from '@/generated/enums.generated'
+import { useAbortController } from '@/hooks/useAbortController'
 import { AppError } from '@/lib/api/app-error'
 import { deleteAccount, type Account } from '@/lib/api/accounts'
 import { passkeyDeleteAccount, usePasskeysEnabled } from '@/lib/api/passkeys'
@@ -20,10 +21,10 @@ export function DeleteAccountDialog({
   deleted: () => void
 }) {
   const [form] = Form.useForm<{ currentPassword: string }>()
+  const passwordInput = useRef<InputRef>(null)
   const passkeysEnabled = usePasskeysEnabled()
-  const active = useRef<AbortController | null>(null)
+  const request = useAbortController()
   const [selectingPasskey, setSelectingPasskey] = useState(false)
-  useEffect(() => () => active.current?.abort(), [])
   const submit = useMutation({
     gcTime: 0,
     meta: { errorPresentation: 'local' },
@@ -34,15 +35,15 @@ export function DeleteAccountDialog({
         return deleteAccount(account.id, account.revision, password)
       }
 
-      const controller = new AbortController()
-      active.current = controller
+      const controller = request.start(true)
+      if (!controller) return
       setSelectingPasskey(true)
       try {
         await passkeyDeleteAccount(account.id, account.revision, controller.signal, () => {
           setSelectingPasskey(false)
         })
       } finally {
-        active.current = null
+        request.finish(controller)
         setSelectingPasskey(false)
       }
     },
@@ -52,13 +53,18 @@ export function DeleteAccountDialog({
     if (!submit.isPending) submit.mutate(method, { onSuccess: deleted })
   }
   function cancel() {
-    active.current?.abort()
+    request.abort()
     close()
   }
   const refreshRequired =
     submit.error instanceof AppError &&
     (submit.error.code === ErrorCode.ConcurrencyConflict ||
       submit.error.code === ErrorCode.VaultAccountNotFound)
+  useEffect(() => {
+    if (submit.error && !refreshRequired && !submit.isPending) {
+      passwordInput.current?.focus()
+    }
+  }, [submit.error, refreshRequired, submit.isPending])
   const title = account.kind === VaultAccountKind.SshKey ? '删除 SSH 密钥' : '删除账号'
 
   return (
@@ -107,7 +113,12 @@ export function DeleteAccountDialog({
             label="本站登录密码"
             rules={[{ required: true, message: '请输入本站登录密码' }]}
           >
-            <Input.Password autoComplete="current-password" autoFocus maxLength={4096} />
+            <Input.Password
+              ref={passwordInput}
+              autoComplete="current-password"
+              autoFocus
+              maxLength={4096}
+            />
           </Form.Item>
           <div className="modal-footer-actions">
             <Button disabled={committing} onClick={cancel}>

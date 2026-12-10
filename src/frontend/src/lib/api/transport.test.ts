@@ -1,10 +1,10 @@
 /// <reference types="node" />
 import { createCipheriv, createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
-import { restore } from './auth'
+import { restore } from '@/lib/api/auth'
 import { createQueryClient } from '@/lib/query/client'
-import { apiRequest } from './request'
-import { clearTransport } from './transport'
+import { apiRequest } from '@/lib/api/request'
+import { clearTransport } from '@/lib/api/transport'
 
 const path = '/api/v1/example?page=1'
 const post = {

@@ -1,3 +1,4 @@
+import { Form, type FormInstance } from 'antd'
 import { evaluatePasswordStrength } from '@/lib/security/password'
 
 const SEGMENTS = [1, 2, 3, 4] as const
@@ -18,4 +19,9 @@ export function PasswordStrengthMeter({ password }: { password?: string }) {
       <span className={`password-strength-label tone-${tone}`}>密码强度：{label}</span>
     </div>
   )
+}
+
+export function FormPasswordStrength({ form, name }: { form: FormInstance; name: string }) {
+  const password = Form.useWatch<string | undefined>(name, form)
+  return <PasswordStrengthMeter password={password} />
 }

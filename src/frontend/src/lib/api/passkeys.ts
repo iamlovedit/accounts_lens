@@ -21,7 +21,11 @@ export function usePasskeysStatus() {
     staleTime: 60000,
     meta: { errorPresentation: 'local' },
     queryFn: ({ signal }) =>
-      apiRequest<{ enabled: boolean }>(path + '/status', { auth: 'public', signal }),
+      apiRequest<{ enabled: boolean }>(path + '/status', {
+        auth: 'public',
+        cache: 'no-store',
+        signal,
+      }),
   })
   return { supported, status }
 }
@@ -71,6 +75,7 @@ async function assert<T>(
   const options = {
     method: 'POST',
     auth: purpose === 'login' ? 'public' : 'required',
+    cache: 'no-store',
     signal,
   } as const
   const challenge = await apiRequest<Options<PublicKeyCredentialRequestOptionsJSON>>(
@@ -101,12 +106,20 @@ export async function passkeyDeleteAccount(
   selected()
   await apiRequest(base + '/finish', { ...options, json: assertion, response: 'void' })
 }
-export const listPasskeys = (signal: AbortSignal) => apiRequest<Passkey[]>(path, { signal })
+export const listPasskeys = (signal: AbortSignal) =>
+  apiRequest<Passkey[]>(path, { signal, cache: 'no-store' })
 export const renamePasskey = (id: string, name: string, signal: AbortSignal) =>
-  apiRequest(path + '/' + id, { method: 'PATCH', json: { name }, signal, response: 'void' })
+  apiRequest(path + '/' + id, {
+    method: 'PATCH',
+    cache: 'no-store',
+    json: { name },
+    signal,
+    response: 'void',
+  })
 export const deletePasskey = (id: string, password: string, signal: AbortSignal) =>
   apiRequest(path + '/' + id + '/delete', {
     method: 'POST',
+    cache: 'no-store',
     json: { password },
     signal,
     response: 'void',
@@ -114,7 +127,7 @@ export const deletePasskey = (id: string, password: string, signal: AbortSignal)
 export async function registerPasskey(name: string, password: string, signal: AbortSignal) {
   const { flowId, publicKey } = await apiRequest<Options<PublicKeyCredentialCreationOptionsJSON>>(
     path + '/register/options',
-    { method: 'POST', json: { name, password }, signal },
+    { method: 'POST', cache: 'no-store', json: { name, password }, signal },
   )
   const credential = await select(
     () =>
@@ -126,6 +139,7 @@ export async function registerPasskey(name: string, password: string, signal: Ab
   )
   await apiRequest(path + '/register/finish', {
     method: 'POST',
+    cache: 'no-store',
     json: { flowId, credential },
     signal,
     response: 'void',
